@@ -1056,7 +1056,7 @@ export function TradersView({ t, chain }: { t?: TraderAnalysis; chain: ChainKey 
           {[
             ["Total profit taken", money(t.totalProfit), `top 10 took ${Math.round(t.top10Share)}%`, false],
             ["Total lost", money(t.totalLoss), `by ${t.losing} wallets`, false],
-            ["Dev side PnL", money(t.insiderProfit), "dev + wallets tied to it", t.insiderProfit >= 1000],
+            ["Dev side profit", t.insiderProfit > 0 ? money(t.insiderProfit) : "none", t.insiderProfit > 0 ? "dev + wallets tied to it" : "no profit seen from trades", t.insiderProfit >= 1000],
             ["Snipers PnL", money(t.sniperProfit), "launch-window buyers", false],
           ].map(([k, v, s, bad]) => (
             <div key={k as string} className="rounded-xl bg-[var(--panel-2)] px-3.5 py-3 ring-1 ring-[var(--line)]">

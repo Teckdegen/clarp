@@ -2,7 +2,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, ExternalLink, LineChart, ScanSearch } from "lucide-react";
-import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, verdictOf } from "@/components/Uni";
+import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, profit, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
 import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, StepLog, TechView, TraceView } from "@/components/sections";
 import { Addr, Badge, Box, ChainBadge, CopyButton, KV, Row, Stat } from "@/components/ui";
@@ -170,7 +170,7 @@ export default function TokenPage() {
                 { k: "Top 10 hold", v: `${(report.holders?.top10ExInfra ?? 0).toFixed(1)}%`, tone: (report.holders?.top10ExInfra ?? 0) >= 40 ? "red" : undefined },
                 { k: "Linked wallets", v: `${(report.holders?.linkedPercent ?? 0).toFixed(1)}%`, tone: (report.holders?.linkedPercent ?? 0) >= 10 ? "red" : undefined },
                 { k: "Dev bought at launch", v: t.v5?.launchBuy ? `${t.v5.launchBuy.percentSupply.toFixed(1)}%` : "none", tone: (t.v5?.launchBuy?.percentSupply ?? 0) >= 5 ? "red" : undefined },
-                { k: "Insider profit", v: money(report.traders?.insiderProfit ?? 0), tone: (report.traders?.insiderProfit ?? 0) >= 1000 ? "red" : undefined },
+                { k: "Insider profit", v: profit(report.traders?.insiderProfit), tone: (report.traders?.insiderProfit ?? 0) >= 1000 ? "red" : undefined },
               ]}
             />
 

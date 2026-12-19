@@ -17,6 +17,9 @@ export const money = (n?: number) => {
   return `${n < 0 ? "-" : ""}$${s}`;
 };
 
+/** Profit for a group of wallets: "none" when nothing was made (negative usually means tokens moved out, not a loss). */
+export const profit = (n?: number) => (n !== undefined && Number.isFinite(n) && n > 0 ? money(n) : "none");
+
 function hash(s: string) {
   let h = 2166136261;
   for (const ch of s.toLowerCase()) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
@@ -567,7 +570,7 @@ export function CheckPanel({ r, onFindings, onTab }: { r: TokenReport; onFinding
             <div className="mt-3 space-y-2.5 font-sans text-[13px]">
               {(
                 [
-                  ["Dev", devWin, devWin > 0],
+                  ["Dev", devWin, devWin >= 1000],
                   ["Dev & tied wallets", t.insiderProfit, t.insiderProfit >= 1000],
                   ["Snipers", t.sniperProfit, false],
                   ["All winners", t.totalProfit, false],
@@ -576,7 +579,7 @@ export function CheckPanel({ r, onFindings, onTab }: { r: TokenReport; onFinding
               ).map(([k, v, bad]) => (
                 <div key={k} className="flex justify-between">
                   <span className="text-[var(--muted)]">{k}</span>
-                  <span className={bad ? "text-[#ff5f52]" : v < 0 ? "text-[#ff5f52]" : ""}>{money(v)}</span>
+                  <span className={bad ? "text-[#ff5f52]" : v < 0 && k === "All losers" ? "text-[#ff5f52]" : ""}>{k === "All losers" ? money(v) : profit(v)}</span>
                 </div>
               ))}
               <div className="border-t line pt-2.5 text-[12px] text-[var(--muted)]">
