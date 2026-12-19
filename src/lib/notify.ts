@@ -4,10 +4,11 @@
  * It sends what was scanned (token, score, link), never anything about who scanned it.
  */
 import type { TokenReport, WalletReport } from "./types";
+import { siteUrl } from "./site";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-const site = () => (process.env.SITE_URL || "https://clarp.fun").replace(/\/+$/, "");
+const site = siteUrl;
 
 const DOT: Record<string, string> = { "LOOKS LEGIT": "🟢", MIXED: "🟡", SKETCHY: "🟠", "LIKELY RUG": "🔴" };
 

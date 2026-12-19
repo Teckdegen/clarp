@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { siteHost } from "@/lib/site";
 
 export const alt = "Clarp: is it a larp? Check any Clanker v5 token before you buy.";
 export const size = { width: 1200, height: 630 };
@@ -18,6 +19,7 @@ const ribs = Array.from({ length: 60 }, (_, i) => {
 });
 
 export default function Image() {
+  const host = siteHost();
   return new ImageResponse(
     (
       <div
@@ -40,7 +42,7 @@ export default function Image() {
           <img src={markSrc} width={120} height={120} alt="" />
           <div style={{ marginTop: 26, fontSize: 92, fontWeight: 700, letterSpacing: -3 }}>Is it a larp?</div>
           <div style={{ marginTop: 14, fontSize: 34, color: "rgba(255,255,255,.75)" }}>Check any Clanker v5 token before you buy.</div>
-          <div
+          {host && <div
             style={{
               marginTop: 44,
               display: "flex",
@@ -53,8 +55,8 @@ export default function Image() {
               fontWeight: 600,
             }}
           >
-            clarp.fun
-          </div>
+            {host}
+          </div>}
         </div>
       </div>
     ),

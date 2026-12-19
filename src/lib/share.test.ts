@@ -15,11 +15,11 @@ const r = {
   ],
 } as unknown as TokenReport;
 
-const url = shareUrl(r, "https://clarp.fun/");
+const url = shareUrl(r, "https://example.com/");
 
 describe("share text", () => {
   it("links to the token page on the current site", () => {
-    expect(url).toBe("https://clarp.fun/token/base/0x6a9b3f2c2b88b0417aedaa8c6a7f0363879ccccc");
+    expect(url).toBe("https://example.com/token/base/0x6a9b3f2c2b88b0417aedaa8c6a7f0363879ccccc");
   });
 
   it("telegram: score, top 3 red flags, link", () => {
