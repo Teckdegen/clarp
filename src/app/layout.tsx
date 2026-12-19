@@ -7,8 +7,11 @@ import { Backdrop } from "@/components/Backdrop";
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", weight: ["300", "400", "500", "600", "700"] });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.SITE_URL || "https://clarp.fun"),
   title: "Clarp · the larp check for Clanker v5",
   description: "Local, rule-based checker for Clanker v5 tokens: launch config, holders, dev rug history across chains, funding traces, GitHub.",
+  openGraph: { siteName: "Clarp", type: "website", description: "Paste a Clanker v5 token or dev wallet: past rugs, funding trail, snipers, who profited, and a score out of 100." },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

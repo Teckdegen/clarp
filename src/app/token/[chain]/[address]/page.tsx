@@ -2,6 +2,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, ExternalLink, LineChart, ScanSearch } from "lucide-react";
+import { ShareMenu } from "@/components/Share";
 import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, profit, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
 import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, StepLog, TechView, TraceView } from "@/components/sections";
@@ -121,6 +122,7 @@ export default function TokenPage() {
         symbol={t?.symbol ? `$${t.symbol}` : undefined}
         image={t?.image}
         seed={address}
+        actions={report && s ? <ShareMenu r={report} /> : undefined}
         ring={
           <>
             <span className="sm:hidden">

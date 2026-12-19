@@ -93,7 +93,7 @@ export function ScoreRing({ score, label, size = 112, pending }: { score?: numbe
   );
 }
 
-export function TokenHero({ name, symbol, image, seed, ring }: { name: string; symbol?: string; image?: string; seed: string; ring: ReactNode }) {
+export function TokenHero({ name, symbol, image, seed, ring, actions }: { name: string; symbol?: string; image?: string; seed: string; ring: ReactNode; actions?: ReactNode }) {
   return (
     <div className="flex items-center gap-4 sm:gap-6">
       <span className="sm:hidden">
@@ -105,6 +105,7 @@ export function TokenHero({ name, symbol, image, seed, ring }: { name: string; s
       <div className="min-w-0 flex-1">
         <h1 className="line-clamp-2 break-words font-sans text-[24px] font-semibold leading-tight sm:truncate tracking-[-0.03em] sm:text-[40px]">{name}</h1>
         {symbol && <div className="mt-0.5 font-sans text-[14px] text-[var(--muted)] sm:text-[17px]">{symbol}</div>}
+        {actions && <div className="mt-3">{actions}</div>}
       </div>
       {ring}
     </div>
