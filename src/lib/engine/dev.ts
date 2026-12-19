@@ -1,0 +1,23 @@
+// How much of what the dev wallets received did they send back out (sell/dump/transfer)?
+import type { Chain } from "../chains";
+import { pool } from "../http";
+import { tokenTransfers } from "../sources/history";
+
+export async function devFlows(chain: Chain, token: string, wallets: string[]): Promise<{ received: number; sent: number; soldPercent?: number }> {
+  let received = 0;
+  let sent = 0;
+  const set = new Set(wallets.map((w) => w.toLowerCase()));
+  await pool(wallets.slice(0, 3), 2, async (w) => {
+    const txs = await tokenTransfers(chain, token, { address: w, sort: "asc", limit: 1000 });
+    for (const t of txs) {
+      const amount = Number(t.value) / 10 ** Number(t.tokenDecimal || 18);
+      const from = t.from.toLowerCase();
+      const to = t.to.toLowerCase();
+      // moving tokens between the dev's own wallets is not selling
+      if (set.has(from) && set.has(to)) continue;
+      if (to === w.toLowerCase()) received += amount;
+      if (from === w.toLowerCase()) sent += amount;
+    }
+  });
+  return { received, sent, soldPercent: received > 0 ? Math.min(100, (sent / received) * 100) : undefined };
+}

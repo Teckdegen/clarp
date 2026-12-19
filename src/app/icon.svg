@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="w" x1="6" y1="6" x2="42" y2="44" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#c9d9ff"/></linearGradient>
+    <linearGradient id="b" x1="14" y1="5" x2="30" y2="12" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7fb0ff"/><stop offset="1" stop-color="#1f5bd8"/></linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="11" fill="#141b2b"/>
+  <g transform="translate(4 3) scale(.84) skewX(-14) translate(8 0)">
+    <rect x="13" y="5" width="14" height="7" rx="2.4" fill="url(#b)"/>
+    <g fill="url(#w)">
+      <path d="M10.4 17H19.6Q22 17 22 19.4V19.5Q22 21.5 24 21.5H36.6Q39 21.5 39 23.9V26.1Q39 28.5 36.6 28.5H19.4Q17 28.5 17 26.1V26Q17 24 15 24H10.4Q8 24 8 21.6V19.4Q8 17 10.4 17Z"/>
+      <path d="M10.4 17H19.6Q22 17 22 19.4V19.5Q22 21.5 24 21.5H36.6Q39 21.5 39 23.9V26.1Q39 28.5 36.6 28.5H19.4Q17 28.5 17 26.1V26Q17 24 15 24H10.4Q8 24 8 21.6V19.4Q8 17 10.4 17Z" transform="translate(-4 14)"/>
+    </g>
+  </g>
+</svg>
