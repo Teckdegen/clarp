@@ -376,6 +376,41 @@ export function VolumeSplit({ r }: { r: TokenReport }) {
 
 // ------------------------------------------------------------------ about + link chips
 
+/** The real X logo. */
+export function XLogo({ size = 13 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+
+/** A site's own logo (its favicon), falling back to a plain globe if it can't load. */
+export function SiteIcon({ href, size = 16, fallback }: { href: string; size?: number; fallback?: ReactNode }) {
+  const [bad, setBad] = useState(false);
+  let host = "";
+  try {
+    host = new URL(href).hostname;
+  } catch {}
+  if (!host || bad) return <>{fallback ?? <Globe size={size - 2} />}</>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`https://www.google.com/s2/favicons?domain=${host}&sz=64`}
+      alt=""
+      width={size}
+      height={size}
+      onError={() => setBad(true)}
+      onLoad={(e) => {
+        // a site with no icon comes back as a 16px stock globe: use our own instead
+        if ((e.currentTarget.naturalWidth || 0) <= 16) setBad(true);
+      }}
+      className="shrink-0 rounded-[4px]"
+      style={{ width: size, height: size }}
+    />
+  );
+}
+
 export function LinkChips({ links }: { links: { label: string; href: string; icon?: ReactNode }[] }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -385,9 +420,9 @@ export function LinkChips({ links }: { links: { label: string; href: string; ico
           href={l.href}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border line px-3 font-sans text-[12px] font-medium transition hover:bg-white/[0.06]"
+          className="inline-flex h-9 items-center gap-2 rounded-full border line px-3.5 font-sans text-[12.5px] font-medium transition hover:bg-white/[0.06]"
         >
-          {l.icon ?? <Globe size={13} />}
+          {l.icon ?? <SiteIcon href={l.href} />}
           {l.label}
         </a>
       ))}

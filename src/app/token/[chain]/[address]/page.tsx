@@ -2,7 +2,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, ExternalLink, LineChart, ScanSearch } from "lucide-react";
-import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, VolumeSplit, money, verdictOf } from "@/components/Uni";
+import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
 import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, StepLog, TechView, TraceView } from "@/components/sections";
 import { Addr, Badge, Box, ChainBadge, CopyButton, KV, Row, Stat } from "@/components/ui";
@@ -22,6 +22,16 @@ const VERDICT_LINE: Record<string, string> = {
 };
 
 const SPLIT_COLORS = { creator: "#e8e8e4", dividends: "#9a9a96", burn: "#5e5e5b", integrator: "#353533" };
+
+/** "basescan.org" -> "Basescan", "etherscan.io" -> "Etherscan" */
+function explorerName(href: string) {
+  try {
+    const h = new URL(href).hostname.replace(/^www\./, "").split(".")[0];
+    return h.charAt(0).toUpperCase() + h.slice(1);
+  } catch {
+    return "Explorer";
+  }
+}
 
 export default function TokenPage() {
   const { chain, address } = useParams<{ chain: string; address: string }>();
@@ -191,11 +201,11 @@ export default function TokenPage() {
               <div className="mt-4">
                 <LinkChips
                   links={[
-                    ...(c ? [{ label: "Explorer", href: explorerToken(c, address), icon: <ScanSearch size={13} /> }] : []),
-                    { label: "Clanker", href: `https://www.clanker.world/clanker/${address}`, icon: <ExternalLink size={13} /> },
-                    ...(t.market.dexUrl ? [{ label: "Chart", href: t.market.dexUrl, icon: <LineChart size={13} /> }] : []),
+                    ...(c ? [{ label: explorerName(explorerToken(c, address)), href: explorerToken(c, address) }] : []),
+                    { label: "Clanker", href: `https://www.clanker.world/clanker/${address}` },
+                    ...(t.market.dexUrl ? [{ label: "Chart", href: t.market.dexUrl }] : []),
                     ...(site ? [{ label: "Website", href: site }] : []),
-                    ...(twitter ? [{ label: "Twitter", href: twitter, icon: <AtSign size={13} /> }] : []),
+                    ...(twitter ? [{ label: "X", href: twitter, icon: <XLogo size={14} /> }] : []),
                   ]}
                 />
               </div>
