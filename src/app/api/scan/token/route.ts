@@ -1,5 +1,6 @@
 import { scanToken } from "@/lib/engine/token";
 import { ndjson, parseLists } from "@/lib/stream";
+import { failedMessage, notifyOwner, tokenMessage } from "@/lib/notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,5 +14,7 @@ export async function POST(req: Request) {
   return ndjson(async (emit) => {
     const report = await scanToken(address, lists, emit);
     if (report) emit({ t: "result", kind: "token", data: report });
+    // the user already has their result; ping the owner after
+    await notifyOwner(report ? tokenMessage(report) : failedMessage("token", address));
   });
 }

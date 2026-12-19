@@ -1,6 +1,7 @@
 import { chainByKey, type ChainKey } from "@/lib/chains";
 import { scanWallet } from "@/lib/engine/wallet";
 import { ndjson, parseLists } from "@/lib/stream";
+import { notifyOwner, walletMessage } from "@/lib/notify";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,5 +16,6 @@ export async function POST(req: Request) {
   return ndjson(async (emit) => {
     const report = await scanWallet(address, chain, lists, emit);
     emit({ t: "result", kind: "wallet", data: report });
+    await notifyOwner(walletMessage(report));
   });
 }
