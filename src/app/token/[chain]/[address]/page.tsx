@@ -170,7 +170,7 @@ export default function TokenPage() {
                 { k: "Top 10 hold", v: `${(report.holders?.top10ExInfra ?? 0).toFixed(1)}%`, tone: (report.holders?.top10ExInfra ?? 0) >= 40 ? "red" : undefined },
                 { k: "Linked wallets", v: `${(report.holders?.linkedPercent ?? 0).toFixed(1)}%`, tone: (report.holders?.linkedPercent ?? 0) >= 10 ? "red" : undefined },
                 { k: "Dev bought at launch", v: t.v5?.launchBuy ? `${t.v5.launchBuy.percentSupply.toFixed(1)}%` : "none", tone: (t.v5?.launchBuy?.percentSupply ?? 0) >= 5 ? "red" : undefined },
-                { k: "Insider profit", v: profit(report.traders?.insiderProfit), tone: (report.traders?.insiderProfit ?? 0) >= 1000 ? "red" : undefined },
+                { k: "Insider profit", v: profit(report.traders?.insiderProfit), tone: (report.traders?.insiderProfit ?? 0) > 0 ? "green" : undefined },
               ]}
             />
 
