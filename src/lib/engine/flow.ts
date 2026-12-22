@@ -1,6 +1,7 @@
 // Trading flow: who is actually trading this token, and is the volume real?
 // Built from GeckoTerminal's pool windows and its last ~300 trades (each with the wallet that made it),
 // cross-checked against what the scan already knows: dev wallets, linked clusters, snipers, funder-linked wallets.
+import { ledger } from "./ledger";
 import type { Chain } from "../chains";
 import { geckoPool, geckoTrades, type GeckoTrade } from "../sources/market";
 import type { Finding, FunderNetwork, HolderAnalysis, TradeFlow, TradeInsider } from "../types";
@@ -98,9 +99,9 @@ const usd = (n: number) => (n >= 1000 ? `$${(n / 1000).toFixed(n >= 10_000 ? 0 :
 
 /** Findings + score deltas: wash trading hits the holder/market score, insider selling hits the dev score. */
 export function scoreFlow(f: TradeFlow | undefined, holderCount?: number, reportedVolume?: number): { holderDelta: number; devDelta: number; findings: Finding[] } {
-  const out: Finding[] = [];
   let holderDelta = 0;
   let devDelta = 0;
+  const out = ledger(() => holderDelta + devDelta);
   if (!f || !f.sampled) return { holderDelta, devDelta, findings: out };
   const enough = f.sampled >= 12 && f.volumeUsd >= 300;
 
@@ -145,7 +146,7 @@ export function scoreFlow(f: TradeFlow | undefined, holderCount?: number, report
   }
   if (linkedSold >= 100) {
     devDelta -= linkedSold >= 1000 ? 12 : 6;
-    out.push({ severity: linkedSold >= 1000 ? "red" : "yellow", area: "holders", text: `Wallets linked to the dev or each other sold ${usd(linkedSold)} in recent trades` });
+    out.push({ severity: linkedSold >= 1000 ? "red" : "yellow", area: "dev", text: `Wallets linked to the dev or each other sold ${usd(linkedSold)} in recent trades` });
   }
   if (sniperSold >= 200) out.push({ severity: "yellow", area: "holders", text: `Launch snipers sold ${usd(sniperSold)} in recent trades` });
   return { holderDelta, devDelta, findings: out };

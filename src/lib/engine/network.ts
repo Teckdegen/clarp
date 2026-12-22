@@ -1,6 +1,7 @@
 // Funder networks: for each wallet in the dev's funding trail, who ELSE did it fund?
 // Cross-checks those wallets against this token's holders and snipers, the local flagged list,
 // and each wallet's own Clanker launch record (to find other ruggers).
+import { ledger } from "./ledger";
 import { chainByKey } from "../chains";
 import { pool } from "../http";
 import { BRIDGES, HUBS, INFRA } from "../labels";
@@ -151,9 +152,9 @@ function rank(w: FundedWallet) {
 
 /** Findings + score deltas from the funder networks. */
 export function scoreNetworks(nets: FunderNetwork[] | undefined): { devDelta: number; holderDelta: number; findings: Finding[] } {
-  const f: Finding[] = [];
-  let devDelta = 0;
   let holderDelta = 0;
+  let devDelta = 0;
+  const f = ledger(() => holderDelta + devDelta);
   for (const n of nets ?? []) {
     const who = n.depth === 1 ? "The dev's funder" : `The hop-${n.depth} funder`;
     const href = `/address/${n.chain}/${n.funder}`;

@@ -1,6 +1,7 @@
 // Trader PnL: every swap in the token's on-chain transfer history, priced with GeckoTerminal candles,
 // rolled up per wallet (realized + unrealized). The most profitable wallets are then traced: who funded
 // them, and are they tied to the dev, a holder group, or each other.
+import { ledger } from "./ledger";
 import type { Chain } from "../chains";
 import { pool } from "../http";
 import type { ExplorerTokenTx } from "../sources/explorer";
@@ -242,9 +243,9 @@ export async function gatherTraders(
 const usd = (n: number) => `$${Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(Math.abs(n) >= 10_000 ? 0 : 1)}K` : Math.round(n)}`;
 
 export function scoreTraders(t: TraderAnalysis | undefined): { holderDelta: number; devDelta: number; findings: Finding[] } {
-  const f: Finding[] = [];
   let holderDelta = 0;
   let devDelta = 0;
+  const f = ledger(() => holderDelta + devDelta);
   if (!t || t.pricedShare < 50 || t.swaps < 10) return { holderDelta, devDelta, findings: f };
   const devWin = t.top.filter((w) => w.role === "dev").reduce((a, w) => a + w.pnlUsd, 0);
   if (t.insiderProfit >= 1000 && t.insiderCashedOut >= 500) {

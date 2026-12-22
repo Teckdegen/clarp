@@ -17,6 +17,7 @@ import type {
   Verdict,
 } from "../types";
 import { fmt, isSerialRugger } from "./classify";
+import { ledger } from "./ledger";
 
 const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 const pct = (n: number) => `${n.toFixed(n < 10 ? 1 : 0)}%`;
@@ -37,8 +38,8 @@ export function verdictOf(total: number): Verdict {
 }
 
 export function scoreHolders(h: HolderAnalysis | undefined, sec: ContractSecurity | undefined, warnings: string[], v5?: V5Info): { score: number; findings: Finding[] } {
-  const f: Finding[] = [];
   let s = 70;
+  const f = ledger(() => s);
   if (h) {
     if (h.top10ExInfra < 0.5) (s -= 10), f.push({ severity: "yellow", area: "holders", text: "No real buyers yet: nearly all supply still sits in the pool" });
     else if (h.top10ExInfra > 50) (s -= 35), f.push({ severity: "red", area: "holders", text: `Top 10 wallets hold ${pct(h.top10ExInfra)} of supply` });
@@ -128,8 +129,8 @@ export function scoreDev(
   current?: string,
   creator?: CreatorInfo,
 ): { score: number; findings: Finding[] } {
-  const f: Finding[] = [];
   let s = 70;
+  const f = ledger(() => s);
   if (creator?.username) f.push({ severity: "green", area: "dev", text: `Launched by @${creator.username} on Farcaster${creator.verifiedAddresses.length ? ` (${creator.verifiedAddresses.length} verified wallet${creator.verifiedAddresses.length > 1 ? "s" : ""})` : ""}`, href: `https://farcaster.xyz/${creator.username}` });
   else if (creator === undefined && current) (s -= 5), f.push({ severity: "yellow", area: "dev", text: "Anonymous launch: no Farcaster identity attached" });
   const p = creator?.profile;
@@ -227,7 +228,7 @@ export function scoreTech(tech: TechInfo | undefined, deployedAt?: string): { sc
     const sev = { fail: "red", warn: "yellow", pass: "green", info: "info" } as const;
     const findings: Finding[] = tech.checks
       .filter((c) => c.status !== "info" || c.group === "claims")
-      .map((c) => ({ severity: sev[c.status], area: "tech" as const, text: c.title, href: c.href }));
+      .map((c) => ({ severity: sev[c.status], area: "tech" as const, text: c.title, href: c.href, points: c.delta }));
     if (tech.githubLimited) findings.push({ severity: "info", area: "tech", text: "GitHub rate limit hit: repo checks are incomplete (add a free GITHUB_TOKEN)" });
     return { score, findings };
   }
@@ -285,7 +286,8 @@ export function combine(
   total = Math.min(total, Math.min(holders.score, dev.score) + 30);
   total = clamp(total);
 
-  const findings = [...holders.findings, ...dev.findings, ...tech.findings];
+  const tag = (list: Finding[], part: Finding["part"]) => list.map((x) => ({ ...x, part }));
+  const findings: Finding[] = [...tag(holders.findings, "holders"), ...tag(dev.findings, "dev"), ...tag(tech.findings, "tech")];
   if (market?.change24h !== undefined && market.change24h < -70) findings.push({ severity: "red", area: "market", text: `Down ${pct(-market.change24h)} in 24h` });
   if (market?.marketCap !== undefined) findings.push({ severity: "info", area: "market", text: `Market cap $${fmt(market.marketCap)}` });
 
@@ -313,8 +315,8 @@ export function combine(
 
 /** Clanker v5 launch-config rules (tax, launch buy, anti-snipe, where the tax goes). */
 export function scoreV5(v: V5Info): { delta: number; findings: Finding[] } {
-  const f: Finding[] = [];
   let d = 0;
+  const f = ledger(() => d);
   f.push({ severity: "green", area: "contract", text: "Liquidity is locked forever (v5): a rug here can only mean insiders dumping" });
   f.push({ severity: v.sellTax >= 8 ? "yellow" : "info", area: "contract", text: `Tax: ${v.buyTax.toFixed(1)}% buy / ${v.sellTax.toFixed(1)}% sell` });
   if (v.sellTax >= 8) d -= 5;

@@ -516,8 +516,52 @@ function Box({ label, children, right }: { label: string; children: ReactNode; r
   );
 }
 
+/** How the score was added up: every finding that moved points, per part. */
+function ScoreBreakdown({ r }: { r: TokenReport }) {
+  const s = r.scores;
+  const parts = [
+    { id: "holders", name: "Holders", score: s.holders, start: 70, share: s.tech === null ? 50 : 40 },
+    { id: "dev", name: "Dev", score: s.dev, start: 70, share: s.tech === null ? 50 : 40 },
+    ...(s.tech === null ? [] : [{ id: "tech", name: "Tech", score: s.tech, start: 50, share: 20 }]),
+  ];
+  const mix = Math.round(parts.reduce((a, p) => a + p.score * p.share, 0) / 100);
+  const weakest = Math.min(s.holders, s.dev);
+  return (
+    <Box label={`${parts.map((p) => `${p.name} ${p.share}%`).join(" · ")}`}>
+      <div className={`mt-3 grid gap-x-8 gap-y-6 ${parts.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {parts.map((p) => {
+          const rows = r.findings.filter((f) => f.part === p.id && f.points).sort((a, b) => a.points! - b.points!);
+          return (
+            <div key={p.id} className="min-w-0 font-sans text-[13px]">
+              <div className="flex items-baseline justify-between text-[15px] font-medium">
+                <span>{p.name}</span>
+                <span>{p.score}</span>
+              </div>
+              <div className="mt-2 flex justify-between gap-3 text-[var(--muted)]">
+                <span>Starts at</span>
+                <span>{p.start}</span>
+              </div>
+              {rows.map((f, i) => (
+                <div key={i} className="mt-2 flex justify-between gap-3 leading-snug">
+                  <span className="min-w-0 break-words text-white/85">{f.text}</span>
+                  <span className={`shrink-0 ${f.points! < 0 ? "text-[#ff5f52]" : "text-[#40b66b]"}`}>{f.points! > 0 ? `+${f.points}` : f.points}</span>
+                </div>
+              ))}
+              {p.score === 0 && <div className="mt-2 text-[12px] text-[var(--muted)]">Can&apos;t go below 0.</div>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-4 border-t line pt-3 font-sans text-[12.5px] leading-snug text-[var(--muted)]">
+        That mixes to {mix}.{mix > weakest + 30 ? ` A token can't score more than 30 above its weakest of holders and dev (${weakest}).` : ""}
+        {r.coverage?.missing.length ? " This scan was incomplete, so some points may be missing." : ""} Final score {s.total}.
+      </p>
+    </Box>
+  );
+}
+
 export function CheckPanel({ r, onFindings, onTab }: { r: TokenReport; onFindings: () => void; onTab: (t: "holders" | "dev" | "tech" | "trading") => void }) {
-  const [tab, setTab] = useState<"flags" | "money">("flags");
+  const [tab, setTab] = useState<"flags" | "money" | "score">("flags");
   const s = r.scores;
   const vd = verdictOf(s.verdict);
   const reds = r.findings.filter((f) => f.severity === "red");
@@ -538,6 +582,7 @@ export function CheckPanel({ r, onFindings, onTab }: { r: TokenReport; onFinding
           [
             ["flags", `Flags ${reds.length + warns.length}`],
             ["money", "Money"],
+            ...(r.findings.some((f) => f.part) ? ([["score", "Score"]] as const) : []),
           ] as const
         ).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`h-8 rounded-full px-3.5 font-sans text-[13px] font-medium transition ${tab === k ? "bg-white/[0.08] text-white" : "text-[var(--muted)] hover:text-white"}`}>
@@ -564,6 +609,8 @@ export function CheckPanel({ r, onFindings, onTab }: { r: TokenReport; onFinding
           </ul>
         </Box>
       )}
+
+      {tab === "score" && <ScoreBreakdown r={r} />}
 
       {tab === "money" && (
         <Box label="Who made money trading it">

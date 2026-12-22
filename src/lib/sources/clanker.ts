@@ -80,7 +80,7 @@ export async function clankerTokenByAddress(address: string): Promise<ClankerTok
 }
 
 /** Search by name or ticker (fuzzy, 20 a page). Newest first unless sorted by market cap. */
-export async function clankerSearch(q: string, sortBy?: "market-cap", limit = 20): Promise<{ tokens: ClankerToken[]; total: number }> {
+export async function clankerSearch(q: string, sortBy?: "market-cap" | "tx-h24", limit = 20): Promise<{ tokens: ClankerToken[]; total: number }> {
   const url = `${BASE}/tokens?q=${encodeURIComponent(q)}&limit=${limit}${sortBy ? `&sortBy=${sortBy}` : ""}`;
   const r = await fetchJson<{ data?: ClankerToken[]; total?: number }>(url, { ttl: 300 });
   return { tokens: r.data ?? [], total: Number(r.total ?? r.data?.length ?? 0) };

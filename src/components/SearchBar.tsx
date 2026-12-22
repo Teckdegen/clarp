@@ -1,91 +1,68 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, ScanLine, SendHorizontal } from "lucide-react";
+import { SendHorizontal } from "lucide-react";
+import { ago, shortAddr } from "@/lib/format";
+import { parseQuery, type SearchHit } from "@/lib/query";
 import { getHistory, type HistoryEntry } from "@/lib/store";
-import { Avatar } from "./Uni";
+import { Avatar, money } from "./Uni";
 import { Spinner } from "./ui";
 
-export function SearchBar({ big = false, placeholder, autoFocus = false, onDone }: { big?: boolean; placeholder?: string; autoFocus?: boolean; onDone?: () => void }) {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string>();
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const m = q.trim().match(/0x[0-9a-fA-F]{40}/);
-    if (!m) {
-      setErr("Paste a Clanker v5 contract address or a dev wallet (a clanker.world link works too).");
-      return;
-    }
-    setErr(undefined);
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/resolve?q=${m[0]}`);
-      const r = await res.json();
-      if (r.error) throw new Error(r.error);
-      router.push(r.kind === "token" ? `/token/${r.chain}/${r.address}` : `/address/${r.chain}/${r.address}`);
-      setQ("");
-      onDone?.();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="w-full">
-      <div className={`flex items-center gap-3 rounded-full bg-black/40 backdrop-blur-xl ring-1 ring-[var(--line)] focus-within:ring-white/25 ${big ? "h-[60px] pl-6 pr-2.5" : "h-11 pl-4 pr-1.5"}`}>
-        <ScanLine size={big ? 18 : 15} className="shrink-0 text-white/45" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={placeholder ?? "Paste a Clanker v5 CA or a dev wallet"}
-          className={`min-w-0 flex-1 bg-transparent font-sans font-medium tracking-tight text-white outline-none placeholder:text-white/40 ${big ? "text-[15px]" : "text-[14px]"}`}
-          spellCheck={false}
-          autoComplete="off"
-          autoFocus={autoFocus}
-        />
-        <button
-          type="submit"
-          disabled={busy}
-          aria-label="Scan"
-          className={`flex shrink-0 items-center justify-center rounded-full bg-white text-[#131313] transition hover:brightness-110 disabled:opacity-70 ${big ? "h-10 w-10" : "h-8 w-8"}`}
-        >
-          {busy ? <Spinner size={14} /> : <ArrowUp size={big ? 18 : 15} strokeWidth={2.4} />}
-        </button>
-      </div>
-      {err && <p className="mt-3 px-2 text-center font-sans text-[13.5px] text-[#ff5f52]">{err}</p>}
-    </form>
-  );
-}
-
-/** Home: one glass box, paste or type, send. Recent scans sit underneath as chips. */
+/** One glass box: paste an address or link, or type a ticker and pick. Recent scans sit underneath. */
 export function GlassSearch() {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [recent, setRecent] = useState<HistoryEntry[]>([]);
+  const [hits, setHits] = useState<{ q: string; tokens: SearchHit[] }>();
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     getHistory().then((h) => setRecent(h.filter((x) => x.kind === "token").slice(0, 8)));
   }, []);
 
+  const parsed = parseQuery(q);
+  const ticker = parsed.kind === "ticker" ? parsed.text : "";
+  const shown = ticker && hits?.q === ticker ? hits.tokens : undefined;
+
+  // tickers: look them up while typing
+  useEffect(() => {
+    if (!ticker) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const r = await (await fetch(`/api/search?q=${encodeURIComponent(ticker)}`, { signal: ctrl.signal })).json();
+        if (r.error) throw new Error(r.error);
+        setHits({ q: ticker, tokens: r.tokens });
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setErr((e as Error).message);
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [ticker]);
+
   async function go(raw: string) {
-    const m = raw.trim().match(/0x[0-9a-fA-F]{40}/);
-    if (!m) {
-      setErr(raw.trim() ? "Not an address" : undefined);
+    const p = parseQuery(raw);
+    if (p.kind === "ticker") {
+      // never guess between tokens that share a ticker
+      const exact = shown?.filter((t) => t.exact) ?? [];
+      if (exact.length === 1) router.push(`/token/${exact[0].chain}/${exact[0].address}`);
+      else if (shown?.length) setErr("Pick one below");
+      return;
+    }
+    if (p.kind === "none") {
+      setErr(raw.trim() ? "Not an address or ticker" : undefined);
       box.current?.focus();
       return;
     }
     setErr(undefined);
     setBusy(true);
     try {
-      const res = await fetch(`/api/resolve?q=${m[0]}`);
+      const res = await fetch(`/api/resolve?q=${encodeURIComponent(p.kind === "pool" ? `dexscreener.com/${p.chain}/${p.id}` : p.address)}`);
       const r = await res.json();
       if (r.error) throw new Error(r.error);
       router.push(r.kind === "token" ? `/token/${r.chain}/${r.address}` : `/address/${r.chain}/${r.address}`);
@@ -118,7 +95,7 @@ export function GlassSearch() {
             }
           }}
           rows={2}
-          placeholder="Paste a token or dev wallet …"
+          placeholder="Token, $ticker or dev wallet …"
           spellCheck={false}
           autoFocus
           className="block w-full resize-none bg-transparent font-sans text-[17px] leading-snug text-white outline-none placeholder:text-white/80 sm:text-[20px]"
@@ -137,7 +114,33 @@ export function GlassSearch() {
           </div>
         </div>
       </form>
-      {recent.length > 0 && (
+      {ticker && (
+        <div className="mt-3 overflow-hidden rounded-[22px] border border-white/15 bg-[#0b0d12]/90 p-1.5 text-left backdrop-blur-2xl">
+          {!shown ? (
+            <div className="flex items-center gap-2.5 px-3 py-3 font-sans text-[13.5px] text-white/70">
+              {!err && <Spinner size={13} />} {err ? "No results" : "Searching…"}
+            </div>
+          ) : !shown.length ? (
+            <div className="px-3 py-3 font-sans text-[13.5px] text-white/70">No Clanker v5 token found for &quot;{ticker}&quot;</div>
+          ) : (
+            shown.map((t) => (
+              <button key={t.address} onClick={() => router.push(`/token/${t.chain}/${t.address}`)} className="flex w-full min-w-0 items-center gap-3 rounded-2xl px-3 py-2 text-left font-sans transition hover:bg-white/[0.08]">
+                <Avatar src={t.image} name={t.symbol} seed={t.address} size={32} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-medium">
+                    {t.name} <span className="font-normal text-white/60">${t.symbol.replace(/^\$+/, "")}</span>
+                  </span>
+                  <span className="block text-[12px] text-white/60">
+                    {shortAddr(t.address)} · {ago(t.deployedAt)}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[13.5px]">{money(t.marketCap)}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+      {!ticker && recent.length > 0 && (
         <div className="mt-5 flex flex-wrap items-center gap-2 px-2">
           <span className="mr-1 font-sans text-[13px] text-white/80">Recent</span>
           {recent.map((r) => (

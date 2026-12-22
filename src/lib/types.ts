@@ -9,6 +9,9 @@ export interface Finding {
   text: string;
   /** Optional link to the evidence (tx, address, repo...). */
   href?: string;
+  /** points this moved its part of the score, and which part */
+  points?: number;
+  part?: "holders" | "dev" | "tech";
 }
 
 export interface MarketInfo {

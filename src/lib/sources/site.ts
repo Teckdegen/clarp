@@ -91,6 +91,14 @@ const pageCache = new Map<string, { at: number; v: SafePage }>();
 export async function safeFetch(input: string, opts: { maxBytes?: number; timeoutMs?: number } = {}): Promise<SafePage> {
   const hit = pageCache.get(input);
   if (hit && Date.now() - hit.at < 15 * 60_000) return hit.v;
+  const { bytes, finalUrl, status } = await safeBytes(input, opts);
+  const v = { text: new TextDecoder().decode(bytes), finalUrl, status };
+  pageCache.set(input, { at: Date.now(), v });
+  return v;
+}
+
+/** The same guarded GET, as raw bytes (token logos). `cut` is true when the file was bigger than maxBytes. */
+export async function safeBytes(input: string, opts: { maxBytes?: number; timeoutMs?: number } = {}): Promise<{ bytes: Uint8Array; finalUrl: string; status: number; cut: boolean }> {
   let url = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
   for (let hop = 0; hop < 6; hop++) {
     await assertPublic(url);
@@ -127,9 +135,7 @@ export async function safeFetch(input: string, opts: { maxBytes?: number; timeou
         o += take;
         if (o >= buf.byteLength) break;
       }
-      const v = { text: new TextDecoder().decode(buf), finalUrl: url.toString(), status: res.status };
-      pageCache.set(input, { at: Date.now(), v });
-      return v;
+      return { bytes: buf, finalUrl: url.toString(), status: res.status, cut: size >= max };
     } catch (e) {
       if ((e as Error).name === "AbortError") throw new Error("timed out");
       throw e;

@@ -37,6 +37,13 @@ export async function dexSearchToken(address: string): Promise<DexPair[]> {
   return r.pairs ?? [];
 }
 
+/** The token a DexScreener pool page is about. */
+export async function dexPoolToken(chain: string, pool: string): Promise<string | undefined> {
+  if (!/^[a-z0-9]+$/.test(chain) || !/^0x[0-9a-f]{40,64}$/.test(pool)) return undefined;
+  const r = await fetchJson<{ pairs?: DexPair[] | null }>(`https://api.dexscreener.com/latest/dex/pairs/${chain}/${pool}`, { ttl: 600 });
+  return r.pairs?.[0]?.baseToken.address.toLowerCase();
+}
+
 /** Best (most liquid) pair for a token from a list of pairs. */
 export function bestPair(pairs: DexPair[], token: string): DexPair | undefined {
   return pairs
