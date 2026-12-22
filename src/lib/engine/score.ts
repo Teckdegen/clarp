@@ -229,7 +229,7 @@ export function scoreTech(tech: TechInfo | undefined, deployedAt?: string): { sc
     const findings: Finding[] = tech.checks
       .filter((c) => c.status !== "info" || c.group === "claims")
       .map((c) => ({ severity: sev[c.status], area: "tech" as const, text: c.title, href: c.href, points: c.delta }));
-    if (tech.githubLimited) findings.push({ severity: "info", area: "tech", text: "GitHub rate limit hit: repo checks are incomplete (add a free GITHUB_TOKEN)" });
+    if (tech.githubLimited) findings.push({ severity: "info", area: "tech", text: "GitHub was busy, so their code was only partly checked" });
     return { score, findings };
   }
   const f: Finding[] = [];

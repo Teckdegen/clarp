@@ -4,10 +4,10 @@
 // token's own claims (AI agent, app, bot, open source, audited) are backed by any of it.
 import { HttpError, pool } from "../http";
 import { scoreChecks } from "./score";
-import { deepRepo, parseGithub, repoInfo, topRepoOf } from "../sources/github";
+import { deepRepo, parseGithub, readmeOf, repoInfo, reposOf, surveyRepo, type GhRepoFull } from "../sources/github";
 import { cratePackage, npmPackage, pypiPackage } from "../sources/registry";
 import { checkLink, checkSite, siteOf, telegramExists } from "../sources/site";
-import type { PublishedPackage, RepoInfo, SiteLink, TechCheck, TechInfo, TokenInfo } from "../types";
+import type { Codebase, PublishedPackage, RepoInfo, SiteLink, TechCheck, TechInfo, TokenInfo } from "../types";
 
 const SOCIAL = /(^|\.)(x\.com|twitter\.com|t\.me|telegram\.(me|org)|discord\.(gg|com)|warpcast\.com|farcaster\.xyz|github\.com|youtube\.com|youtu\.be|tiktok\.com|instagram\.com|dexscreener\.com|dextools\.io|clanker\.world|basescan\.org|etherscan\.io|zora\.co|geckoterminal\.com|coingecko\.com|coinmarketcap\.com|uniswap\.org|linktr\.ee|medium\.com|reddit\.com)$/i;
 
@@ -42,6 +42,39 @@ export function claimsIn(text: string): string[] {
   return CLAIMS.filter(([re]) => re.test(text)).map(([, c]) => c);
 }
 
+const plain = (s: string) => s.toLowerCase().replace(/\.eth$/, "").replace(/[^a-z0-9]/g, "");
+
+/** Names the project goes by: creator, X handle and, when given, its domain. */
+function namesOf(token: Pick<TokenInfo, "links" | "creator">, site?: string): string[] {
+  return [
+    token.creator?.username,
+    ...(token.links ?? []).map((l) => l.url.match(/(?:\/\/|\.|^)(?:x|twitter)\.com\/([A-Za-z0-9_]+)/i)?.[1]),
+    site && siteOf(hostname(site)).split(".")[0],
+  ]
+    .filter((x): x is string => Boolean(x))
+    .map(plain)
+    .filter((x) => x.length >= 3);
+}
+
+export function sameName(owner: string, names: string[]): boolean {
+  const o = plain(owner);
+  return o.length >= 3 && names.some((n) => o === n || o.includes(n) || n.includes(o));
+}
+
+/** No linked account carries the project's name: prefer one that isn't a popular project, then the one with most code. */
+export function likelyOwner(repos: Codebase["repos"]): string | undefined {
+  const by = new Map<string, { stars: number; bytes: number }>();
+  for (const r of repos) {
+    const o = r.fullName.split("/")[0];
+    const x = by.get(o) ?? { stars: 0, bytes: 0 };
+    by.set(o, { stars: Math.max(x.stars, r.stars ?? 0), bytes: x.bytes + r.codeBytes });
+  }
+  return [...by].sort(([, a], [, b]) => Number(a.stars >= 200) - Number(b.stars >= 200) || b.bytes - a.bytes)[0]?.[0];
+}
+
+/** Most repos read per scan. */
+const MAX_REPOS = 8;
+
 const DAY = 86400_000;
 const days = (ms: number) => Math.round(ms / DAY);
 const ago = (iso?: string) => (iso ? Date.now() - Date.parse(iso) : NaN);
@@ -60,41 +93,63 @@ export async function gatherTech(token: Pick<TokenInfo, "address" | "name" | "sy
   const ghFrom = new Map<string, "token" | "website">();
   for (const l of links) if (/github\.com/i.test(l.url)) ghFrom.set(l.url, "token");
   for (const u of site?.githubLinks ?? []) if (!ghFrom.has(u)) ghFrom.set(u, "website");
-  const targets: { owner: string; repo: string; source: "token" | "website" }[] = [];
+  type Target = { owner: string; repo: string; source: "token" | "website"; known?: GhRepoFull };
+  let targets: Target[] = [];
+  // Sites also link to projects they build on. When one linked account is clearly theirs, only that one counts.
+  const names = namesOf(token, site?.url);
+  const theirs = [...ghFrom.keys()].map((u) => parseGithub(u)?.owner).filter((o): o is string => Boolean(o)).find((o) => sameName(o, names));
   let githubLimited = false;
+  const limited = (e: unknown) => {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 429)) githubLimited = true;
+  };
+  const codebase: Codebase = { repos: [], unread: 0 };
+  let profile: { owner: string; repo: string } | undefined;
   for (const [u, source] of ghFrom) {
     const p = parseGithub(u);
-    if (!p) continue;
-    if (p.repo) targets.push({ owner: p.owner, repo: p.repo, source });
+    if (!p || (theirs && p.owner.toLowerCase() !== theirs.toLowerCase())) continue;
+    // a link to the account, or to its profile page, means the whole account
+    if (p.repo && p.repo.toLowerCase() !== p.owner.toLowerCase()) targets.push({ owner: p.owner, repo: p.repo, source });
     else {
-      const top = await topRepoOf(p.owner).catch((e) => {
-        if (e instanceof HttpError && (e.status === 403 || e.status === 429)) githubLimited = true;
-        return undefined;
-      });
-      if (top) targets.push({ ...top, source });
-      else if (!githubLimited) notes.push(`GitHub ${p.owner}: no public repos`);
+      try {
+        const found = await reposOf(p.owner);
+        if (!found.repos.length) notes.push(`GitHub ${p.owner}: no public repos`);
+        profile ??= found.profile;
+        targets.push(...found.repos.slice(0, MAX_REPOS).map((r) => ({ ...r, source })));
+      } catch (e) {
+        limited(e);
+        codebase.unread++;
+      }
     }
   }
-  const unique = [...new Map(targets.map((t) => [`${t.owner}/${t.repo}`.toLowerCase(), t])).values()].slice(0, 3);
+  targets = [...new Map(targets.map((t) => [`${t.owner}/${t.repo}`.toLowerCase(), t])).values()];
+  const unique = targets.slice(0, MAX_REPOS);
   if (unique.length) progress(`reading ${unique.length} GitHub repo${unique.length > 1 ? "s" : ""}`);
-  const repos = (
-    await pool(unique, 2, async (t) => {
-      try {
-        return { ...(await repoInfo(t.owner, t.repo)), source: t.source } as RepoInfo;
-      } catch (e) {
-        if (e instanceof HttpError && (e.status === 403 || e.status === 429)) githubLimited = true;
-        throw e;
-      }
-    })
-  ).filter(Boolean) as RepoInfo[];
-
-  // deep-read the most substantial repo
-  const primary = [...repos].sort((a, b) => b.commits - a.commits || b.stars - a.stars)[0];
-  if (primary) {
-    progress(`deep-reading ${primary.fullName}`);
+  const surveyed = await pool(unique, 4, async (t) => {
     try {
-      primary.deep = await deepRepo(...(primary.fullName.split("/") as [string, string]));
-      const d = primary.deep;
+      return { t, r: await surveyRepo(t.owner, t.repo, t.known) };
+    } catch (e) {
+      limited(e);
+      if (!(e instanceof HttpError && e.status === 404)) codebase.unread++;
+      return undefined;
+    }
+  });
+  const found = surveyed.filter((x) => x !== undefined);
+  const owner = theirs ?? likelyOwner(found.map((x) => x.r));
+  const read = found.filter((x) => x.r.fullName.split("/")[0].toLowerCase() === owner?.toLowerCase()).sort((a, b) => Number(Boolean(a.r.fork)) - Number(Boolean(b.r.fork)) || b.r.codeBytes - a.r.codeBytes);
+  // forks are someone else's code: they only count when there is nothing else
+  const own = read.filter((x) => !x.r.fork);
+  codebase.repos = (own.length ? own : read).map((x) => x.r);
+  if (profile && profile.owner.toLowerCase() === owner?.toLowerCase()) codebase.profileReadme = await readmeOf(profile.owner, profile.repo).catch(() => undefined);
+
+  // deep-read the repo with the most code in it
+  const repos: RepoInfo[] = [];
+  const main = read[0];
+  if (main) {
+    progress(`deep-reading ${main.r.fullName}`);
+    try {
+      const primary: RepoInfo = { ...(await repoInfo(main.t.owner, main.t.repo)), source: main.t.source };
+      repos.push(primary);
+      const d = (primary.deep = await deepRepo(main.t.owner, main.t.repo));
       const pk = await Promise.all([
         d.packageName ? npmPackage(d.packageName, primary.fullName) : undefined,
         d.pyName ? pypiPackage(d.pyName, primary.fullName) : undefined,
@@ -102,11 +157,12 @@ export async function gatherTech(token: Pick<TokenInfo, "address" | "name" | "sy
       ]);
       primary.packages = pk.filter(Boolean) as PublishedPackage[];
     } catch (e) {
-      if (e instanceof HttpError && (e.status === 403 || e.status === 429)) githubLimited = true;
+      limited(e);
     }
   }
-  if (unique.length && !repos.length) notes.push(githubLimited ? "GitHub rate limit hit: add a free GITHUB_TOKEN to read repos." : "GitHub links found but repos could not be read (private or deleted).");
-  if (githubLimited) progress("GitHub rate limit hit");
+  if (ghFrom.size && !repos.length && (codebase.unread || githubLimited)) notes.push("GitHub didn't answer, so their code wasn't checked.");
+  else if (unique.length && !repos.length) notes.push("GitHub links found but repos could not be read (private or deleted).");
+  if (githubLimited) progress("GitHub is busy, code only partly read");
 
   // other links: dead or alive, and Telegram bots
   const others = links
@@ -131,7 +187,7 @@ export async function gatherTech(token: Pick<TokenInfo, "address" | "name" | "sy
   ).filter(Boolean) as TechInfo["telegram"];
 
   const claims = claimsIn([token.description, site?.description, site?.title].filter(Boolean).join(" \n "));
-  const tech: TechInfo = { repos, site, hasProduct: false, notes, claims, links: linkChecks, telegram, githubLimited };
+  const tech: TechInfo = { repos, codebase, site, hasProduct: false, notes, claims, links: linkChecks, telegram, githubLimited };
   tech.checks = buildChecks(tech, token);
   const sum = scoreChecks(tech.checks);
   tech.hasProduct = tech.checks.some((c) => c.status === "pass" && (c.group === "product" || c.group === "code"));
@@ -160,24 +216,43 @@ export function buildChecks(tech: TechInfo, token: Pick<TokenInfo, "address" | "
   const repo = [...tech.repos].sort((a, b) => Number(Boolean(b.deep)) - Number(Boolean(a.deep)) || b.commits - a.commits)[0];
   const d = repo?.deep;
   const site = tech.site;
+  // the project as a whole: every repo that was read, or just the one when that's all there is
+  const all = tech.codebase?.repos ?? [];
+  const many = all.length > 1 || (all.length > 0 && !d);
+  const code = {
+    files: many ? all.reduce((a, r) => a + r.codeFiles, 0) : d?.codeFiles ?? 0,
+    bytes: many ? all.reduce((a, r) => a + r.codeBytes, 0) : d?.codeBytes ?? 0,
+    total: many ? all.reduce((a, r) => a + r.totalFiles, 0) : d?.totalFiles ?? 0,
+    tests: many ? all.some((r) => r.hasTests) : Boolean(d?.hasTests),
+    ci: many ? all.some((r) => r.hasCI) : Boolean(d?.hasCI),
+    // only say code is missing when everything was read to the end
+    sure: !tech.githubLimited && !tech.codebase?.unread && !d?.treeUnread && !d?.treeTruncated && !all.some((r) => r.truncated),
+  };
+  const withCode = all.filter((r) => r.codeFiles > 0);
+  const account = all[0] && `https://github.com/${all[0].fullName.split("/")[0]}`;
+  const codeHref = many && all.every((r) => r.fullName.split("/")[0] === all[0].fullName.split("/")[0]) ? account : repo?.url;
 
   // ---------------- code
+  if (d || all.length) {
+    if (code.files === 0) {
+      if (code.sure) add({ group: "code", status: "fail", delta: -30, title: many ? `No source code in any of their ${all.length} repos` : "No source code in the repo", detail: `${code.total} file${code.total === 1 ? "" : "s"}, none of them code: README, images or config only.`, href: codeHref });
+    } else if (code.bytes < 8 * 1024) {
+      if (code.sure) add({ group: "code", status: "warn", delta: -12, title: `Barely any code (${kb(code.bytes)})`, detail: `${code.files} code file${code.files === 1 ? "" : "s"}. Not enough to be a working product.`, href: codeHref });
+    } else
+      add({
+        group: "code",
+        status: "pass",
+        delta: code.bytes > 200 * 1024 ? 15 : 10,
+        title: `Real source code: ${code.files.toLocaleString()} files, ${kb(code.bytes)}${withCode.length > 1 ? ` across ${withCode.length} repos` : ""}`,
+        detail: withCode.length > 1 ? withCode.map((r) => `${r.fullName.split("/")[1]} ${kb(r.codeBytes)}`).join(", ") : d?.languages.length ? `Mostly ${d.languages.map((l) => `.${l.ext} (${l.files})`).join(", ")}` : undefined,
+        href: codeHref,
+      });
+    if (code.tests || code.ci) add({ group: "code", status: "pass", delta: code.tests && code.ci ? 6 : 3, title: [code.tests && "Has tests", code.ci && "CI runs on every push"].filter(Boolean).join(" and "), href: codeHref });
+  }
   if (repo) {
     if (repo.fork) add({ group: "code", status: "fail", delta: -20, title: `Repo is a fork${repo.parent ? ` of ${repo.parent}` : ""}`, detail: "Someone else's code with a new name on it.", href: repo.url });
     if (d) {
-      if (d.codeFiles === 0 && !d.treeTruncated) add({ group: "code", status: "fail", delta: -30, title: "No source code in the repo", detail: `${d.totalFiles} file${d.totalFiles === 1 ? "" : "s"}, none of them code: README, images or config only.`, href: repo.url });
-      else if (d.codeBytes < 8 * 1024 && !d.treeTruncated) add({ group: "code", status: "warn", delta: -12, title: `Barely any code (${kb(d.codeBytes)})`, detail: `${d.codeFiles} code file${d.codeFiles === 1 ? "" : "s"}. Not enough to be a working product.`, href: repo.url });
-      else
-        add({
-          group: "code",
-          status: "pass",
-          delta: d.codeBytes > 200 * 1024 ? 15 : 10,
-          title: `Real source code: ${d.codeFiles.toLocaleString()} files, ${kb(d.codeBytes)}`,
-          detail: d.languages.length ? `Mostly ${d.languages.map((l) => `.${l.ext} (${l.files})`).join(", ")}` : undefined,
-          href: repo.url,
-        });
       if (d.templateReadme) add({ group: "code", status: "fail", delta: -12, title: `README is the untouched ${d.templateReadme} template`, detail: "Nobody even wrote a README: the project was generated and pushed.", href: repo.url });
-      if (d.hasTests || d.hasCI) add({ group: "code", status: "pass", delta: d.hasTests && d.hasCI ? 6 : 3, title: [d.hasTests && "Has tests", d.hasCI && "CI runs on every push"].filter(Boolean).join(" and "), href: repo.url });
       if (d.archived) add({ group: "code", status: "warn", delta: -5, title: "Repo is archived (read-only, abandoned)", href: repo.url });
     }
   }
@@ -190,7 +265,7 @@ export function buildChecks(tech: TechInfo, token: Pick<TokenInfo, "address" | "
       add({ group: "history", status: "fail", delta: -25, title: `Fake history: ${d.backdated} of ${n} commits backdated`, detail: "Their dates claim they're days or months older than when they were actually pushed. That's `git commit --date`, used to make a repo look like it has been around.", href: `${repo.url}/commits` });
     if (d?.firstCommitAdditions !== undefined && d.firstCommitAdditions >= 3000 && n <= 5)
       add({ group: "history", status: "fail", delta: -18, title: "Whole codebase dropped in at once", detail: `The first commit added ${d.firstCommitAdditions.toLocaleString()} lines and there are only ${n} commits. Copied in, not built here.`, href: `${repo.url}/commits` });
-    else if (n <= 3) add({ group: "history", status: "fail", delta: -12, title: `Only ${n} commit${n === 1 ? "" : "s"}`, href: `${repo.url}/commits` });
+    else if (n <= 3) add({ group: "history", status: "fail", delta: -12, title: `Only ${n} commit${n === 1 ? "" : "s"}${many ? " in their main repo" : ""}`, href: `${repo.url}/commits` });
     if (d && n >= 2 && d.uploadCommits / n >= 0.6)
       add({ group: "history", status: "warn", delta: -10, title: "Uploaded through the GitHub website", detail: `${d.uploadCommits} of ${n} commits are "Add files via upload" / "Update file" clicks. No real development workflow.`, href: `${repo.url}/commits` });
     if (d?.pushSpanHours !== undefined && n >= 8 && d.pushSpanHours < 24)
@@ -198,46 +273,43 @@ export function buildChecks(tech: TechInfo, token: Pick<TokenInfo, "address" | "
     if (n >= 20 && (pushedDays ?? 0) >= 14 && !(d && d.backdated / n >= 0.3))
       add({ group: "history", status: "pass", delta: 15, title: `Built over time: ${repo.commitsCapped ? "100+" : n} commits across ${span(pushedDays!)}`, detail: `${repo.authors} author${repo.authors === 1 ? "" : "s"}.`, href: `${repo.url}/commits` });
     if (launch) {
-      const before = (launch - Date.parse(repo.createdAt)) / 3600_000;
-      if (before > 30 * 24) add({ group: "history", status: "pass", delta: 8, title: `Repo existed ${span(days(before * 3600_000))} before the token`, href: repo.url });
-      else if (before < 48) add({ group: "history", status: "warn", delta: -10, title: `Repo created ${before < 0 ? "after" : `${Math.max(0, Math.round(before))}h before`} the token launch`, href: repo.url });
+      const first = Math.min(Date.parse(repo.createdAt), ...all.map((r) => Date.parse(r.createdAt)));
+      const before = (launch - first) / 3600_000;
+      if (before > 30 * 24) add({ group: "history", status: "pass", delta: 8, title: `${many ? "First repo" : "Repo"} existed ${span(days(before * 3600_000))} before the token`, href: repo.url });
+      else if (before < 48) add({ group: "history", status: "warn", delta: -10, title: `${many ? "First repo" : "Repo"} created ${before < 0 ? "after" : `${Math.max(0, Math.round(before))}h before`} the token launch`, href: repo.url });
       if (d) {
         const after = d.commitDates.filter((x) => Date.parse(x) > launch).length;
         if (after >= 3) add({ group: "history", status: "pass", delta: 6, title: `Still shipping: ${after}${after >= 100 ? "+" : ""} commits since launch`, href: `${repo.url}/commits` });
-        else if (after === 0 && Date.now() - launch > 14 * DAY) add({ group: "history", status: "warn", delta: -5, title: "No commits since the token launched", href: `${repo.url}/commits` });
+        else if (after === 0 && !all.some((r) => Date.parse(r.pushedAt) > launch) && Date.now() - launch > 14 * DAY) add({ group: "history", status: "warn", delta: -5, title: "No commits since the token launched", href: `${repo.url}/commits` });
       }
     }
   }
 
   // ---------------- ownership
   if (repo) {
-    const readme = d?.readme?.toLowerCase() ?? "";
+    const readmes = [d?.readme, tech.codebase?.profileReadme].filter(Boolean).join("\n");
+    const readme = readmes.toLowerCase();
     const ev: string[] = [];
     if (readme.includes(token.address.toLowerCase())) {
       ev.push("ca");
       add({ group: "ownership", status: "pass", delta: 10, title: "Repo README shows this contract address", href: repo.url });
-    } else if (sym && sym.length >= 2 && new RegExp(`\\$${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(d?.readme ?? "")) {
+    } else if (sym && sym.length >= 2 && new RegExp(`\\$${sym.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(readmes)) {
       ev.push("ticker");
       add({ group: "ownership", status: "pass", delta: 4, title: `Repo README mentions $${sym}`, href: repo.url });
     }
-    if (d?.homepage && site?.url && siteOf(hostname(d.homepage)) === siteOf(hostname(site.url))) {
+    if (site?.url && [d?.homepage, ...all.map((r) => r.homepage)].some((h) => h && siteOf(hostname(h)) === siteOf(hostname(site.url)))) {
       ev.push("homepage");
       add({ group: "ownership", status: "pass", delta: 5, title: "Repo's homepage is the token's website", href: repo.url });
     }
-    const handles = [
-      token.creator?.username,
-      ...token.links.map((l) => l.url.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]+)/i)?.[1]).filter(Boolean),
-    ]
-      .filter(Boolean)
-      .map((h) => h!.toLowerCase().replace(/\.eth$/, ""));
     const owner = (d?.ownerLogin ?? repo.fullName.split("/")[0]).toLowerCase();
-    if (handles.some((h) => h.length >= 3 && (owner === h || owner.includes(h) || h.includes(owner)))) {
+    if (sameName(owner, namesOf(token))) {
       ev.push("owner");
       add({ group: "ownership", status: "pass", delta: 5, title: `Repo owner matches the creator (${owner})`, href: repo.url });
     }
     if (repo.source === "website") ev.push("site");
     const famous = repo.stars >= 200 && (!launch || launch - Date.parse(repo.createdAt) > 60 * DAY);
-    if (!ev.length && famous)
+    // their site linking to a popular repo doesn't make it theirs
+    if (famous && !ev.some((e) => e !== "site"))
       add({ group: "ownership", status: "fail", delta: -30, title: `Borrowed repo: ${repo.fullName} isn't theirs`, detail: `A popular project (${repo.stars.toLocaleString()} stars) with nothing tying it to this token: no contract, no ticker, different owner. Linking someone else's famous repo is a classic larp.`, href: repo.url });
     else if (!ev.length) add({ group: "ownership", status: "warn", delta: -4, title: "Nothing in the repo ties it to this token", detail: "No contract address, ticker or matching owner. Just a link.", href: repo.url });
     if (repo.ownerCreatedAt && ago(repo.ownerCreatedAt) < 30 * DAY) add({ group: "ownership", status: "warn", delta: -10, title: `GitHub account is ${days(ago(repo.ownerCreatedAt))} days old`, href: repo.url });
@@ -303,10 +375,12 @@ export function buildChecks(tech: TechInfo, token: Pick<TokenInfo, "address" | "
   const backed = c.some((x) => x.status === "pass" && (x.group === "product" || x.group === "code"));
   const product = claims.filter((x) => !["open source", "an audit"].includes(x));
   if (product.length) {
-    if (backed) add({ group: "claims", status: "info", delta: 0, title: `Claims ${list(product)}: there is real work behind it` });
+    const unread = Boolean(tech.githubLimited || tech.codebase?.unread || d?.treeUnread);
+    if (!backed && unread) add({ group: "claims", status: "info", delta: 0, title: `Claims ${list(product)}: couldn't read their GitHub to check` });
+    else if (backed) add({ group: "claims", status: "info", delta: 0, title: `Claims ${list(product)}: there is real work behind it` });
     else add({ group: "claims", status: "fail", delta: -15, title: `Claims ${list(product)}, nothing real found`, detail: "No working code, app, package or docs back it up." });
   }
-  if (claims.includes("open source") && !tech.repos.length) add({ group: "claims", status: "warn", delta: -8, title: "Says open source, but no code is public" });
+  if (claims.includes("open source") && !tech.repos.length && !tech.githubLimited && !tech.codebase?.unread) add({ group: "claims", status: "warn", delta: -8, title: "Says open source, but no code is public" });
   if (claims.includes("an audit")) {
     const audit = [...token.links.map((l) => l.url), ...(site?.auditLinks ?? [])].find((u) => AUDITORS.test(u));
     if (audit) add({ group: "claims", status: "pass", delta: 5, title: "Audit report is linked", href: audit });

@@ -1,6 +1,6 @@
 // GitHub REST API. Works without a key (60 req/h); set GITHUB_TOKEN for 5,000 req/h.
-import type { RepoDeep, RepoInfo } from "../types";
-import { fetchJson } from "../http";
+import type { Codebase, RepoDeep, RepoInfo } from "../types";
+import { fetchJson, HttpError } from "../http";
 
 function headers(): Record<string, string> {
   const h: Record<string, string> = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
@@ -66,17 +66,65 @@ export async function repoInfo(owner: string, repo: string): Promise<RepoInfo> {
   };
 }
 
-/** For a bare user/org link: their most recently pushed non-fork repo. */
-export async function topRepoOf(owner: string): Promise<{ owner: string; repo: string } | undefined> {
-  const repos = await gh<GhRepo[]>(`/users/${owner}/repos?sort=pushed&per_page=10`);
-  const pick = repos.find((r) => !r.fork) ?? repos[0];
-  return pick ? { owner: pick.owner.login, repo: pick.full_name.split("/")[1] } : undefined;
+/** The repos behind a bare user/org link, biggest first. The profile page (owner/owner) is only a README, so it's kept apart. */
+export async function reposOf(owner: string): Promise<{ repos: { owner: string; repo: string; known: GhRepoFull }[]; profile?: { owner: string; repo: string } }> {
+  const all = await gh<GhRepoFull[]>(`/users/${owner}/repos?sort=pushed&per_page=100`);
+  const ref = (r: GhRepo) => ({ owner: r.owner.login, repo: r.full_name.split("/")[1] });
+  const isProfile = (r: GhRepo) => [r.owner.login.toLowerCase(), ".github"].includes(r.full_name.split("/")[1].toLowerCase());
+  const profile = all.find((r) => isProfile(r) && !r.fork);
+  const rest = all.filter((r) => !isProfile(r));
+  const own = rest.filter((r) => !r.fork).sort((a, b) => Number(Boolean(b.language)) - Number(Boolean(a.language)) || b.size - a.size);
+  const pick = own.length ? own : profile ? [profile] : rest.slice(0, 1);
+  return { repos: pick.map((r) => ({ ...ref(r), known: r })), profile: profile && ref(profile) };
+}
+
+const treeOf = (owner: string, repo: string, branch: string) =>
+  gh<GhTree>(`/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`).catch((e) => {
+    if (e instanceof HttpError && e.status === 409) return { truncated: false, tree: [] } as GhTree; // empty repo
+    throw e;
+  });
+
+export const readmeOf = (owner: string, repo: string) =>
+  fetchJson<{ text: string }>(`https://api.github.com/repos/${owner}/${repo}/readme`, {
+    headers: { ...headers(), accept: "application/vnd.github.raw" },
+    text: true,
+    ttl: 3600,
+    maxBytes: 40_000,
+    retries: 0,
+  }).then((x) => x.text);
+
+/** What the files in a repo are. One request when the repo came from a listing, so it can be done for a whole project. */
+export async function surveyRepo(owner: string, repo: string, known?: GhRepoFull): Promise<Codebase["repos"][number]> {
+  const r = known ?? (await gh<GhRepoFull>(`/repos/${owner}/${repo}`));
+  const { anyFile: _files, rootFiles: _root, ...files } = readTree(await treeOf(owner, repo, r.default_branch));
+  return { fullName: r.full_name, url: r.html_url, createdAt: r.created_at, pushedAt: r.pushed_at, homepage: r.homepage || undefined, fork: r.fork, stars: r.stargazers_count, ...files };
+}
+
+function readTree(tree: GhTree) {
+  const blobs = tree.tree.filter((t) => t.type === "blob");
+  const code = blobs.filter((b) => CODE_EXT.test(b.path) && !SKIP_DIR.test(b.path) && !/\.min\.js$/i.test(b.path));
+  const extCount = new Map<string, number>();
+  for (const c of code) {
+    const ext = c.path.split(".").pop()!.toLowerCase();
+    extCount.set(ext, (extCount.get(ext) ?? 0) + 1);
+  }
+  return {
+    totalFiles: blobs.length,
+    codeFiles: code.length,
+    codeBytes: code.reduce((a, b) => a + (b.size ?? 0), 0),
+    languages: [...extCount].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([ext, files]) => ({ ext, files })),
+    hasTests: blobs.some((b) => TEST_PATH.test(b.path) && !SKIP_DIR.test(b.path)),
+    hasCI: blobs.some((b) => b.path.startsWith(".github/workflows/")),
+    truncated: Boolean(tree.truncated),
+    rootFiles: new Set(blobs.filter((b) => !b.path.includes("/")).map((b) => b.path)),
+    anyFile: new Set(blobs.map((b) => b.path.split("/").pop()!)),
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Deep repo analysis: what's actually in it, how the history was made, who owns it.
 
-interface GhRepoFull extends GhRepo {
+export interface GhRepoFull extends GhRepo {
   default_branch: string;
   homepage?: string | null;
   description?: string | null;
@@ -95,6 +143,7 @@ interface GhTree {
 const CODE_EXT =
   /\.(ts|tsx|js|jsx|mjs|cjs|py|rs|go|sol|move|vy|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|dart|zig|cairo|ex|exs|scala|vue|svelte|lua|sh|ipynb)$/i;
 const SKIP_DIR = /(^|\/)(node_modules|dist|build|out|\.next|vendor|target|coverage|public|static|assets|lib\/(openzeppelin|forge-std|solmate|solady)[^/]*)\//i;
+const LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|go\.sum|composer\.lock|Gemfile\.lock)$/i;
 const TEST_PATH = /(^|\/)(test|tests|__tests__|spec|specs)\/|\.(test|spec)\.[a-z]+$|_test\.(go|py)$|\.t\.sol$/i;
 const MANIFESTS = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "requirements.txt", "go.mod", "foundry.toml", "hardhat.config.ts", "hardhat.config.js", "Move.toml", "Dockerfile"];
 const TEMPLATE_README: [RegExp, string][] = [
@@ -121,16 +170,8 @@ export async function deepRepo(owner: string, repo: string): Promise<RepoDeep> {
   const r = await gh<GhRepoFull>(`/repos/${owner}/${repo}`);
   const [commits, tree, readme, user, releases, stars] = await Promise.all([
     gh<GhCommit[]>(`/repos/${owner}/${repo}/commits?per_page=100`).catch(() => [] as GhCommit[]),
-    gh<GhTree>(`/repos/${owner}/${repo}/git/trees/${encodeURIComponent(r.default_branch)}?recursive=1`).catch(() => undefined),
-    fetchJson<{ text: string }>(`https://api.github.com/repos/${owner}/${repo}/readme`, {
-      headers: { ...headers(), accept: "application/vnd.github.raw" },
-      text: true,
-      ttl: 3600,
-      maxBytes: 40_000,
-      retries: 0,
-    })
-      .then((x) => x.text)
-      .catch(() => undefined),
+    treeOf(owner, repo, r.default_branch).catch(() => undefined),
+    readmeOf(owner, repo).catch(() => undefined),
     gh<{ type: string; public_repos: number; followers: number }>(`/users/${r.owner.login}`, 86400).catch(() => undefined),
     gh<{ published_at?: string; draft: boolean }[]>(`/repos/${owner}/${repo}/releases?per_page=20`).catch(() => []),
     r.stargazers_count >= 5
@@ -142,15 +183,7 @@ export async function deepRepo(owner: string, repo: string): Promise<RepoDeep> {
   ]);
 
   // what's in the tree
-  const blobs = (tree?.tree ?? []).filter((t) => t.type === "blob");
-  const code = blobs.filter((b) => CODE_EXT.test(b.path) && !SKIP_DIR.test(b.path) && !/\.min\.js$/i.test(b.path));
-  const extCount = new Map<string, number>();
-  for (const c of code) {
-    const ext = c.path.split(".").pop()!.toLowerCase();
-    extCount.set(ext, (extCount.get(ext) ?? 0) + 1);
-  }
-  const rootFiles = new Set(blobs.filter((b) => !b.path.includes("/")).map((b) => b.path));
-  const anyFile = new Set(blobs.map((b) => b.path.split("/").pop()!));
+  const { rootFiles, anyFile, truncated, ...files } = readTree(tree ?? { truncated: false, tree: [] });
   const manifests = MANIFESTS.filter((m) => anyFile.has(m));
 
   // history
@@ -170,8 +203,9 @@ export async function deepRepo(owner: string, repo: string): Promise<RepoDeep> {
   let firstCommitAdditions: number | undefined;
   if (commits.length && commits.length < 100) {
     const first = commits[commits.length - 1];
-    firstCommitAdditions = await gh<{ stats?: { additions: number } }>(`/repos/${owner}/${repo}/commits/${first.sha}`, 86400)
-      .then((x) => x.stats?.additions)
+    firstCommitAdditions = await gh<{ stats?: { additions: number }; files?: { filename: string; additions: number }[] }>(`/repos/${owner}/${repo}/commits/${first.sha}`, 86400)
+      // lockfiles are thousands of generated lines: not code anyone pasted in
+      .then((x) => x.stats && x.stats.additions - (x.files ?? []).filter((f) => LOCKFILE.test(f.filename)).reduce((n, f) => n + f.additions, 0))
       .catch(() => undefined);
   }
 
@@ -215,14 +249,10 @@ export async function deepRepo(owner: string, repo: string): Promise<RepoDeep> {
     homepage: r.homepage || undefined,
     description: r.description || undefined,
     archived: r.archived,
-    totalFiles: blobs.length,
-    codeFiles: code.length,
-    codeBytes: code.reduce((a, b) => a + (b.size ?? 0), 0),
-    languages: [...extCount].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([ext, files]) => ({ ext, files })),
-    hasTests: blobs.some((b) => TEST_PATH.test(b.path) && !SKIP_DIR.test(b.path)),
-    hasCI: blobs.some((b) => b.path.startsWith(".github/workflows/")),
+    ...files,
     manifests,
-    treeTruncated: Boolean(tree?.truncated),
+    treeTruncated: truncated,
+    treeUnread: !tree,
     readme: readme?.slice(0, 40_000),
     templateReadme: readme ? TEMPLATE_README.find(([re]) => re.test(readme))?.[1] : undefined,
     backdated,

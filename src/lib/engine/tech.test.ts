@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { RepoDeep, RepoInfo, SiteInfo, TechInfo } from "../types";
+import type { Codebase, RepoDeep, RepoInfo, SiteInfo, TechInfo } from "../types";
 import { scoreChecks, scoreTech } from "./score";
-import { buildChecks, claimsIn } from "./tech";
+import { buildChecks, claimsIn, likelyOwner, sameName } from "./tech";
 
 const CA = "0x" + "a".repeat(40);
 const launch = "2026-12-01T00:00:00Z";
@@ -23,6 +23,57 @@ describe("tech checks", () => {
   it("catches a README-only repo", () => {
     const t = tech({ repos: [repo({ deep: deep({ codeFiles: 0, codeBytes: 0, totalFiles: 3 }) })] });
     expect(titles(t)).toContain("fail:No source code in the repo");
+  });
+
+  const part = (name: string, p: Partial<Codebase["repos"][number]> = {}): Codebase["repos"][number] => ({
+    fullName: `rattle/${name}`, url: `https://github.com/rattle/${name}`, createdAt: "2026-11-30T00:00:00Z", pushedAt: "2026-12-02T00:00:00Z",
+    totalFiles: 10, codeFiles: 5, codeBytes: 40_000, languages: [{ ext: "js", files: 5 }], hasTests: true, hasCI: false, truncated: false, ...p,
+  });
+  const small = deep({ codeFiles: 2, codeBytes: 5000, ownerLogin: "rattle" });
+
+  it("adds up a project split over several repos", () => {
+    const t = tech({ repos: [repo({ fullName: "rattle/a", deep: small })], codebase: { repos: [part("a"), part("b"), part("docs", { codeFiles: 0, codeBytes: 0 })], unread: 0 }, claims: ["dev tooling"] });
+    expect(titles(t)).toContain("pass:Real source code: 10 files, 78 KB across 2 repos");
+    expect(titles(t).some((x) => /nothing real|No source/.test(x))).toBe(false);
+  });
+
+  it("knows their account from a project they only link to", () => {
+    expect(sameName("openrattle-base", ["openrattlebase"])).toBe(true);
+    expect(sameName("anthropics", ["openrattlebase", "openrattle"])).toBe(false);
+    const theirs = part("app");
+    const popular = part("x", { fullName: "anthropics/rattle", stars: 9000, codeBytes: 50_000_000 });
+    expect(likelyOwner([popular, theirs])).toBe("rattle");
+    expect(likelyOwner([popular])).toBe("anthropics");
+  });
+
+  it("calls a popular repo borrowed even when their website links it", () => {
+    const t = tech({ repos: [repo({ fullName: "anthropics/rattle", source: "website", stars: 9000, deep: deep({ ownerLogin: "anthropics", readme: "# Rattle" }) })] });
+    expect(titles(t).some((x) => x.startsWith("fail:Borrowed repo"))).toBe(true);
+  });
+
+  it("still catches an account where every repo is empty", () => {
+    const none = { codeFiles: 0, codeBytes: 0, hasTests: false };
+    const t = tech({ repos: [repo({ deep: deep({ codeFiles: 0, codeBytes: 0 }) })], codebase: { repos: [part("a", none), part("b", none)], unread: 0 }, claims: ["an app"] });
+    expect(titles(t)).toContain("fail:No source code in any of their 2 repos");
+  });
+
+  it("never says there is no code when GitHub couldn't be read", () => {
+    const blind = [
+      tech({ repos: [repo({ deep: deep({ codeFiles: 0, codeBytes: 0, hasTests: false, hasCI: false, treeUnread: true }) })], claims: ["an app"] }),
+      tech({ githubLimited: true, claims: ["an app", "open source"] }),
+      tech({ codebase: { repos: [], unread: 1 }, claims: ["an app", "open source"] }),
+    ];
+    for (const t of blind) expect(titles(t).some((x) => /nothing real|No source|no code is public/.test(x))).toBe(false);
+  });
+
+  it("still counts the code it read before GitHub cut it off", () => {
+    const t = tech({ githubLimited: true, codebase: { repos: [part("a"), part("b")], unread: 1 }, claims: ["an app"] });
+    expect(titles(t)).toContain("pass:Real source code: 10 files, 78 KB across 2 repos");
+  });
+
+  it("finds the contract address on the account's profile page", () => {
+    const t = tech({ repos: [repo({ deep: deep() })], codebase: { repos: [part("a")], unread: 0, profileReadme: `ca ${CA}` } });
+    expect(titles(t)).toContain("pass:Repo README shows this contract address");
   });
 
   it("catches backdated history", () => {

@@ -375,7 +375,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
     const t = await gatherTech(token, (m) => emit({ t: "step", id: "tech", label: "Website & GitHub", status: "run", detail: m }));
     const fails = t.checks?.filter((c) => c.status === "fail").length ?? 0;
     done(
-      `${t.repos.length} repo${t.repos.length === 1 ? "" : "s"} · site ${t.site ? (t.site.ok ? "up" : "down") : "none"} · ${t.checks?.length ?? 0} checks${fails ? `, ${fails} failed` : ""}${t.githubLimited ? " · GitHub rate-limited" : ""}`,
+      `${t.repos.length} repo${t.repos.length === 1 ? "" : "s"} · site ${t.site ? (t.site.ok ? "up" : "down") : "none"} · ${t.checks?.length ?? 0} checks${fails ? `, ${fails} failed` : ""}${t.githubLimited ? " · GitHub busy" : ""}`,
       fails ? "warn" : "ok",
     );
     return t;

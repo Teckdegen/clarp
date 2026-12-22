@@ -413,6 +413,15 @@ export interface RepoInfo {
   packages?: PublishedPackage[];
 }
 
+/** Every repo looked at, so a project split over several repos is judged as a whole. */
+export interface Codebase {
+  repos: { fullName: string; url: string; createdAt: string; pushedAt: string; homepage?: string; totalFiles: number; codeFiles: number; codeBytes: number; languages: { ext: string; files: number }[]; hasTests: boolean; hasCI: boolean; truncated: boolean; fork?: boolean; stars?: number }[];
+  /** repos that couldn't be read: "no code" can't be claimed while there are any */
+  unread: number;
+  /** README of the account's profile page */
+  profileReadme?: string;
+}
+
 export interface RepoDeep {
   defaultBranch: string;
   homepage?: string;
@@ -426,6 +435,8 @@ export interface RepoDeep {
   hasCI: boolean;
   manifests: string[];
   treeTruncated: boolean;
+  /** the file list could not be read, so the counts above mean nothing */
+  treeUnread?: boolean;
   readme?: string;
   templateReadme?: string;
   /** commits whose author date is >2 days older than their commit date (history rewritten with --date) */
@@ -515,6 +526,7 @@ export interface TechCheck {
 
 export interface TechInfo {
   repos: RepoInfo[];
+  codebase?: Codebase;
   site?: SiteInfo;
   hasProduct: boolean;
   notes: string[];

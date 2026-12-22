@@ -441,7 +441,7 @@ export function TechView({ t }: { t?: TechInfo }) {
           <Badge tone="slate">{count("pass")} passed</Badge>
           <Badge tone="slate">{count("warn")} warnings</Badge>
           <Badge tone={count("fail") ? "red" : "slate"}>{count("fail")} failed</Badge>
-          {t.githubLimited && <Badge tone="red">GitHub rate-limited: add GITHUB_TOKEN</Badge>}
+          {t.githubLimited && <Badge tone="red">GitHub was busy: code only partly checked</Badge>}
         </div>
       </div>
 
@@ -619,7 +619,19 @@ function TechEvidence({ t }: { t: TechInfo }) {
             ))}
           </div>
         ) : (
-          <div className="text-[14px] muted">No GitHub repo found.</div>
+          <div className="text-[14px] muted">{t.codebase?.unread ? "GitHub was busy, so their code was only partly checked." : "No GitHub repo found."}</div>
+        )}
+        {(t.codebase?.repos.length ?? 0) > 1 && (
+          <div className="mt-3 rounded-2xl bg-[var(--panel-2)] p-4 text-[14px] ring-1 ring-[var(--line)] sm:p-5">
+            {t.codebase!.repos.map((r) => (
+              <div key={r.fullName} className="flex items-baseline justify-between gap-4 py-1">
+                <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 break-words underline decoration-white/25 underline-offset-4">
+                  {r.fullName.split("/")[1]}
+                </a>
+                <span className="shrink-0 muted">{r.codeFiles ? `${r.codeFiles} files · ${Math.max(1, Math.round(r.codeBytes / 1024))} KB code` : "no code"}</span>
+              </div>
+            ))}
+          </div>
         )}
       </div>
       {t.notes.length > 0 && (
