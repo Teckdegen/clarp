@@ -10,7 +10,7 @@ export function shareUrl(r: TokenReport, origin: string) {
 function headline(r: TokenReport) {
   const s = r.scores;
   const who = r.token.symbol ? `$${r.token.symbol}` : r.token.name || "this token";
-  return `${who} scored ${s.total}/100 on Clarp ${DOT[s.verdict] ?? "⚪"} ${s.verdict.toLowerCase()}`;
+  return `${who} scored ${s.total}/100 on Clarp ${DOT[s.verdict] ?? "⚪"} ${s.verdict.toLowerCase()}${r.coverage?.missing.length ? " (incomplete scan)" : ""}`;
 }
 
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`);

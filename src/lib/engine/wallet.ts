@@ -8,6 +8,7 @@ import { devLabel } from "./score";
 import { step, type Emit, type StepCtx } from "./step";
 import { traceAuto, traceChains } from "./trace";
 import { scanStamp } from "../stamp";
+import { walletCoverage } from "./coverage";
 import { warmIndex } from "../sources/deployers";
 import { funderNetworks, scoreNetworks } from "./network";
 
@@ -55,7 +56,10 @@ export async function scanWallet(address: string, chainHint: ChainKey | undefine
   const flagged = lists.flagged.some((f) => f.toLowerCase() === a);
   const ds = scoreDev({ primary: a, wallets: [{ address: a, role: "wallet" }], flagged, goplusFlags }, launches, trace);
   const ns = scoreNetworks(network);
-  const score = Math.max(0, Math.min(100, Math.round(ds.score + ns.devDelta)));
+  const coverage = walletCoverage(chainHint ?? "base", launches, trace);
+  // an incomplete scan can't call a wallet clean
+  const cap = coverage.missing.length ? 64 : 100;
+  const score = Math.max(0, Math.min(cap, Math.round(ds.score + ns.devDelta)));
   const findings = [...ds.findings, ...ns.findings.filter((f) => f.area === "dev")];
   return {
     version: 1,
@@ -71,6 +75,7 @@ export async function scanWallet(address: string, chainHint: ChainKey | undefine
     findings,
     devScore: score,
     devLabel: devLabel(score),
+    coverage,
     errors: ctx.errors,
   };
 }

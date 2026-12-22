@@ -57,7 +57,8 @@ export function scoreHolders(h: HolderAnalysis | undefined, sec: ContractSecurit
       const devFunded = h.clusters.filter((c) => c.funderLabel === "DEV");
       const why = biggest.reasons?.length ? biggest.reasons.slice(0, 2).join(", ") : `funded by ${biggest.funderLabel ?? shortA(biggest.funder)}`;
       f.push({
-        severity: h.linkedPercent > 10 ? "red" : "yellow",
+        // a group that already sold everything is history, not a warning
+        severity: h.linkedPercent > 10 ? "red" : h.linkedPercent >= 0.1 ? "yellow" : "info",
         area: "holders",
         text: `${h.clusters.length} linked group${h.clusters.length > 1 ? "s" : ""} hold ${pct(h.linkedPercent)} (largest: ${biggest.members.length} wallet${biggest.members.length > 1 ? "s" : ""}, ${pct(biggest.percent)}: ${why})`,
       });

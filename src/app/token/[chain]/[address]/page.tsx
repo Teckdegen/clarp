@@ -2,12 +2,14 @@
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, ExternalLink, LineChart, ScanSearch } from "lucide-react";
+import { IncompleteNote, SameTickerList, SinceLast } from "@/components/ScanNotes";
 import { ShareMenu } from "@/components/Share";
 import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, profit, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
 import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, StepLog, TechView, TraceView } from "@/components/sections";
 import { Addr, Badge, Box, ChainBadge, CopyButton, KV, Row, Stat } from "@/components/ui";
 import { chainByKey, explorerToken } from "@/lib/chains";
+import { changes, keepSaved } from "@/lib/diff";
 import { ago, shortAddr, signedPct, usd } from "@/lib/format";
 import { addHistory, flagWallet, isStale, loadReport, saveReport } from "@/lib/store";
 import type { TokenReport } from "@/lib/types";
@@ -39,12 +41,25 @@ export default function TokenPage() {
   const [report, setReport] = useState<TokenReport>();
   const [loaded, setLoaded] = useState(false);
   const [tab, setTab] = useState<Tab>("holders");
+  const [kept, setKept] = useState(false);
   const [autoFlagged, setAutoFlagged] = useState<string>();
   const { run, steps, running, error } = useScan<TokenReport>("token");
 
   const scan = useCallback(async () => {
+    const prev = await loadReport<TokenReport>("token", chain, address);
     const r = await run(address, chain);
     if (!r) return;
+    // a refresh that read less than the scan we already have would only make the score wrong
+    if (prev && keepSaved(prev, r)) {
+      setReport(prev);
+      setKept(true);
+      return;
+    }
+    setKept(false);
+    if (prev) {
+      const c = changes(prev, r);
+      if (c.length) r.since = { at: prev.scannedAt, changes: c };
+    }
     setReport(r);
     setTab((cur) => (cur === "log" ? "holders" : cur));
     await saveReport("token", r.token.chain, r.token.address, r);
@@ -101,6 +116,7 @@ export default function TokenPage() {
   const candles = report?.traders?.chart?.candles ?? [];
   const athPrice = candles.length ? Math.max(...candles.map((x) => x.h)) : undefined;
   const vd = s ? verdictOf(s.verdict) : undefined;
+  const partial = Boolean(report?.coverage?.missing.length);
   const site = t?.links.find((l) => /website|site|web/i.test(l.type))?.url;
   const twitter = t?.links.find((l) => /twitter|x$/i.test(l.type))?.url;
   const tabs: { id: Tab; label: string }[] = [
@@ -126,10 +142,10 @@ export default function TokenPage() {
         ring={
           <>
             <span className="sm:hidden">
-              <ScoreRing score={s?.total} label={vd?.text} size={76} pending={!s} />
+              <ScoreRing score={s?.total} label={partial ? "Incomplete" : vd?.text} size={76} pending={!s} />
             </span>
             <span className="hidden sm:block">
-              <ScoreRing score={s?.total} label={vd?.text} size={116} pending={!s} />
+              <ScoreRing score={s?.total} label={partial ? "Incomplete" : vd?.text} size={116} pending={!s} />
             </span>
           </>
         }
@@ -154,6 +170,7 @@ export default function TokenPage() {
       ) : (
         <div className="mt-8">
           <div className="min-w-0 space-y-10">
+            <IncompleteNote c={report.coverage} running={running} onRetry={scan} />
             <PriceChart r={report} />
 
             <StatRow
@@ -169,14 +186,18 @@ export default function TokenPage() {
 
             <StatRow
               items={[
-                { k: "Top 10 hold", v: `${(report.holders?.top10ExInfra ?? 0).toFixed(1)}%`, tone: (report.holders?.top10ExInfra ?? 0) >= 40 ? "red" : undefined },
-                { k: "Linked wallets", v: `${(report.holders?.linkedPercent ?? 0).toFixed(1)}%`, tone: (report.holders?.linkedPercent ?? 0) >= 10 ? "red" : undefined },
+                { k: "Top 10 hold", v: report.holders ? `${report.holders.top10ExInfra.toFixed(1)}%` : "not read", tone: (report.holders?.top10ExInfra ?? 0) >= 40 ? "red" : undefined },
+                { k: "Linked wallets", v: report.holders?.transfersRead ? `${report.holders.linkedPercent.toFixed(1)}%` : "not read", tone: (report.holders?.linkedPercent ?? 0) >= 10 ? "red" : undefined },
                 { k: "Dev bought at launch", v: t.v5?.launchBuy ? `${t.v5.launchBuy.percentSupply.toFixed(1)}%` : "none", tone: (t.v5?.launchBuy?.percentSupply ?? 0) >= 5 ? "red" : undefined },
-                { k: "Insider profit", v: profit(report.traders?.insiderProfit), tone: (report.traders?.insiderProfit ?? 0) > 0 ? "green" : undefined },
+                { k: "Insider profit", v: report.traders ? profit(report.traders.insiderProfit) : "not read", tone: (report.traders?.insiderProfit ?? 0) > 0 ? "green" : undefined },
               ]}
             />
 
+            <SinceLast since={report.since} />
+
             <CheckPanel r={report} onFindings={() => go("findings")} onTab={(x) => go(x)} />
+
+            <SameTickerList s={report.sameTicker} symbol={t.symbol} />
 
             <section>
               <h2 className="font-sans text-[20px] font-medium tracking-[-0.02em]">About</h2>
@@ -198,6 +219,7 @@ export default function TokenPage() {
                 <span className="mono">{shortAddr(address, 6, 4)}</span>
                 <CopyButton text={address} />
                 <span>· scanned {ago(report.scannedAt)}</span>
+                {kept && <span>· last refresh was incomplete, showing the full scan</span>}
                 {running && <span className="text-white">· updating…</span>}
               </div>
               <div className="mt-4">

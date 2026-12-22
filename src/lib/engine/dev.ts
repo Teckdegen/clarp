@@ -7,7 +7,8 @@ export async function devFlows(chain: Chain, token: string, wallets: string[]): 
   let received = 0;
   let sent = 0;
   const set = new Set(wallets.map((w) => w.toLowerCase()));
-  await pool(wallets.slice(0, 3), 2, async (w) => {
+  const checked = wallets.slice(0, 3);
+  const read = await pool(checked, 2, async (w) => {
     const txs = await tokenTransfers(chain, token, { address: w, sort: "asc", limit: 1000 });
     for (const t of txs) {
       const amount = Number(t.value) / 10 ** Number(t.tokenDecimal || 18);
@@ -18,6 +19,9 @@ export async function devFlows(chain: Chain, token: string, wallets: string[]): 
       if (to === w.toLowerCase()) received += amount;
       if (from === w.toLowerCase()) sent += amount;
     }
+    return true;
   });
+  // the main dev wallet has to be readable, or "dev received nothing" would be a guess
+  if (checked.length && !read[0]) throw new Error("couldn't read the dev wallet's transfers");
   return { received, sent, soldPercent: received > 0 ? Math.min(100, (sent / received) * 100) : undefined };
 }

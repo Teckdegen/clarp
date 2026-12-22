@@ -10,11 +10,14 @@ import type { CreatorInfo, LocalLists, TokenInfo, TokenReport, V5Info } from "..
 import { devFlows } from "./dev";
 import { analyzeHolders } from "./holders";
 import { launchHistory } from "./launches";
+import { fmt } from "./classify";
 import { combine, scoreDev, scoreHolders, scoreTech } from "./score";
 import { short, step, type Emit, type StepCtx } from "./step";
 import { gatherTech } from "./tech";
 import { traceAuto, traceChains } from "./trace";
 import { scanStamp } from "../stamp";
+import { applyCoverage, tokenCoverage } from "./coverage";
+import { sameTicker, twinFindings } from "./copycats";
 import { gatherFlow, scoreFlow } from "./flow";
 import { gatherTraders, scoreTraders } from "./traders";
 import { geckoTopPool } from "../sources/market";
@@ -246,6 +249,12 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
     return s;
   });
 
+  const twins = await step(ctx, "twins", "Other tokens with this ticker", async (done) => {
+    const s = await sameTicker({ address: token.address, symbol: token.symbol, name: token.name, marketCap: token.market.marketCap }, devAddrs);
+    done(s.count ? `${s.count}${s.capped ? "+" : ""} others${s.sameDev ? ` · ${s.sameDev} by the same dev` : ""}${s.bigger ? " · one is much bigger" : ""}` : "none", s.sameDev || s.bigger ? "warn" : "ok");
+    return s;
+  });
+
   const history: { transfers?: ExplorerTokenTx[]; isInfra?: (a: string) => boolean } = {};
   const holders = await step(ctx, "holders", "Holders, snipers & linked wallets", async (done) => {
     const h = await analyzeHolders(chain, token, devAddrs, lists, (m) => emit({ t: "step", id: "holders", label: "Holders, snipers & linked wallets", status: "run", detail: m }), history);
@@ -399,6 +408,8 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
   hs.score = clamp(hs.score + fs.holderDelta);
   ds.score = clamp(ds.score + fs.devDelta);
   for (const x of fs.findings) (x.area === "dev" ? ds : hs).findings.push(x);
+  hs.findings.push(...twinFindings(token.symbol, twins, (n) => `$${fmt(n)}`));
+  const coverage = tokenCoverage({ chain: chain.key, holders, devSells: flows, launches, trace, traders });
   const { scores, findings } = combine(
     hs,
     ds,
@@ -421,7 +432,9 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
     tech,
     security,
     findings,
-    scores,
+    scores: applyCoverage(scores, coverage),
+    coverage,
+    sameTicker: twins,
     errors: ctx.errors,
   };
 }

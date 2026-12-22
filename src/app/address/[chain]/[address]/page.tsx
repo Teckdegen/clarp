@@ -1,5 +1,6 @@
 "use client";
 import { useParams } from "next/navigation";
+import { IncompleteNote } from "@/components/ScanNotes";
 import { useCallback, useEffect, useState } from "react";
 import { Flag, FlagOff } from "lucide-react";
 import { ScoreRing, StatRow, TextTabs, TokenHero } from "@/components/Uni";
@@ -95,10 +96,10 @@ export default function AddressPage() {
         ring={
           <>
             <span className="sm:hidden">
-              <ScoreRing score={report?.devScore} label={lb?.text} size={76} pending={!report} />
+              <ScoreRing score={report?.devScore} label={report?.coverage?.missing.length ? "Incomplete" : lb?.text} size={76} pending={!report} />
             </span>
             <span className="hidden sm:block">
-              <ScoreRing score={report?.devScore} label={lb?.text} size={116} pending={!report} />
+              <ScoreRing score={report?.devScore} label={report?.coverage?.missing.length ? "Incomplete" : lb?.text} size={116} pending={!report} />
             </span>
           </>
         }
@@ -117,6 +118,7 @@ export default function AddressPage() {
       ) : (
         <div className="mt-8">
           <div className="min-w-0 space-y-10">
+            <IncompleteNote c={report.coverage} running={running} onRetry={scan} />
             <LaunchChart r={report} />
             <StatRow
               items={[

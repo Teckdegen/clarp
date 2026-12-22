@@ -65,7 +65,9 @@ export async function fetchJson<T = any>(url: string, opts: FetchOpts = {}): Pro
   let lastErr: unknown;
   // GeckoTerminal's free limit resets per minute: on a 429 wait it out instead of giving up
   const gecko = host === "api.geckoterminal.com";
-  const tries = gecko ? Math.max(retries, 3) : retries;
+  // Alchemy limits per second and a scan bursts: back off and carry on, or whole checks go missing
+  const alchemy = host.endsWith(".g.alchemy.com");
+  let tries = gecko ? Math.max(retries, 3) : retries;
   for (let attempt = 0; attempt <= tries; attempt++) {
     await pace(host);
     const ctrl = new AbortController();
@@ -87,6 +89,8 @@ export async function fetchJson<T = any>(url: string, opts: FetchOpts = {}): Pro
       });
       if (res.status === 429 || res.status >= 500) {
         lastErr = new HttpError(res.status, url);
+        if (alchemy && res.status === 429) tries = Math.max(tries, 4);
+        if (attempt === tries) break;
         await new Promise((r) => setTimeout(r, (gecko && res.status === 429 ? 5000 : 800) * (attempt + 1)));
         continue;
       }

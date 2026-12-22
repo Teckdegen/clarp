@@ -12,6 +12,10 @@ const site = siteUrl;
 
 const DOT: Record<string, string> = { "LOOKS LEGIT": "🟢", MIXED: "🟡", SKETCHY: "🟠", "LIKELY RUG": "🔴" };
 
+/** So a thin scan never reads like a full one. */
+const partial = (r: { coverage?: { checked: number; total: number } }) =>
+  r.coverage && r.coverage.checked < r.coverage.total ? ` · incomplete, ${r.coverage.checked}/${r.coverage.total} checks` : "";
+
 export function tokenMessage(r: TokenReport): string {
   const t = r.token;
   const s = r.scores;
@@ -21,7 +25,7 @@ export function tokenMessage(r: TokenReport): string {
   return [
     `🔎 <b>New scan</b> · token`,
     `${name}${sym} on ${esc(t.chain)}`,
-    `${DOT[s.verdict] ?? "⚪"} <b>${s.total}/100</b> · ${esc(s.verdict.toLowerCase())} · ${reds} red flag${reds === 1 ? "" : "s"}`,
+    `${DOT[s.verdict] ?? "⚪"} <b>${s.total}/100</b> · ${esc(s.verdict.toLowerCase())} · ${reds} red flag${reds === 1 ? "" : "s"}${partial(r)}`,
     `<a href="${site()}/token/${t.chain}/${t.address}">${short(t.address)}</a>`,
   ].join("\n");
 }
@@ -31,7 +35,7 @@ export function walletMessage(r: WalletReport): string {
   return [
     `🔎 <b>New scan</b> · dev wallet`,
     `${short(r.address)} on ${esc(r.chain)}`,
-    `<b>${r.devScore}/100</b> · ${esc(String(r.devLabel).toLowerCase())} · ${r.launches?.total ?? 0} launches, ${bad} rugged or dead`,
+    `<b>${r.devScore}/100</b> · ${esc(String(r.devLabel).toLowerCase())} · ${r.launches?.total ?? 0} launches, ${bad} rugged or dead${partial(r)}`,
     `<a href="${site()}/address/${r.chain}/${r.address}">open report</a>`,
   ].join("\n");
 }

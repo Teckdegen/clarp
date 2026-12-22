@@ -555,7 +555,42 @@ export interface Scores {
   summary: string;
 }
 
+/** Which score-moving checks got their data in this scan. */
+export interface Coverage {
+  checked: number;
+  total: number;
+  missing: string[];
+}
+
+export interface TwinToken {
+  address: string;
+  chain?: ChainKey;
+  name: string;
+  symbol: string;
+  image?: string;
+  marketCap?: number;
+  deployedAt?: string;
+  v5: boolean;
+  sameDev: boolean;
+}
+
+/** Other Clanker tokens with the same ticker. */
+export interface SameTicker {
+  /** exact ticker matches we saw */
+  count: number;
+  /** there are more results than we read */
+  capped: boolean;
+  sameDev: number;
+  top: TwinToken[];
+  /** one that is clearly bigger than this token */
+  bigger?: TwinToken;
+}
+
 export interface TokenReport {
+  coverage?: Coverage;
+  sameTicker?: SameTicker;
+  /** filled in by the browser: what moved since the scan before this one */
+  since?: { at: string; changes: { text: string; tone: "red" | "green" | "plain" }[] };
   version: 1;
   /** engine + key fingerprint at scan time */
   stamp?: string;
@@ -576,6 +611,7 @@ export interface TokenReport {
 }
 
 export interface WalletReport {
+  coverage?: Coverage;
   version: 1;
   stamp?: string;
   scannedAt: string;
