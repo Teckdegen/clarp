@@ -173,7 +173,7 @@ export function scoreDev(
       s += 10;
       f.push({ severity: "green", area: "dev", text: `${analysed} past launch${analysed > 1 ? "es" : ""}, none rugged` });
     } else {
-      f.push({ severity: "info", area: "dev", text: "First launch from this wallet" });
+      f.push({ severity: "info", area: "dev", text: "No earlier launches from this wallet on the chains Clanker runs on" });
     }
     if (launches.total >= 20) (s -= 10), f.push({ severity: "yellow", area: "dev", text: `Bulk launcher: ${launches.total} tokens deployed` });
     const chains = new Set(launches.launches.map((l) => l.chain));

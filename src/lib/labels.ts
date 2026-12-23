@@ -17,6 +17,24 @@ export const LAUNCHPAD_FACTORIES: Record<string, string> = {
   "0xd3f2cc1731b7fd17f28798835c2e02f0a1839a94": "Clanker v4.1", // Robinhood
   "0x6c8599779b03b00aaae63c6378830919abb75473": "Clanker v4", // Ethereum
   "0xeb9d2a726edffc887a574dc7f46b3a3638e8e44f": "Clanker v4", // Arbitrum
+  // Pons (Robinhood): both factories checked on-chain, launch event names the creator
+  "0xa5aab3f0c6eeadf30ef1d3eb997108e976351feb": "Pons",
+  "0x0c37a24f5d23a486fa692d1500881d698b1f77a4": "Pons",
+  // From each launchpad's docs (Robinhood ones other than NOXA and Flap: Mobula's integration guides)
+  "0xd861cb5dc71a0171e8f0f6586cadb069f3a35e4d": "RobinFun",
+  "0xa3a71925be892c609ac4be4efe918dc9c35fc5e8": "RealFun",
+  "0xc70e510e14710ea535cab7b2414860af63feab79": "Bow.fun",
+  "0xd9ec2db5f3d1b236843925949fe5bd8a3836fccb": "NOXA", // Robinhood
+  "0x7f03effbd7ceb22a3f80dd468f67ef27826acd85": "NOXA", // Monad
+  "0xe7d4e64079fe467a21801b36ccc6d9b3f66bd372": "NOXA", // Arc
+  "0x26605f322f7ff986f381bb9a6e3f5dab0beaeb09": "Flap", // Robinhood
+  "0xe2ce6ab80874fa9fa2aae65d277dd6b8e65c9de0": "Flap", // BNB
+  "0x000042108465206185a077edc3f3fd2b49060000": "Flap", // BNB pool launches
+  "0xb30d8c4216e1f21f27444d2ffaee3ad577808678": "Flap", // X Layer
+  "0x0000bc1c4fd15dd79029af8f5d77d68ae4490000": "Flap", // Base
+  "0x30e8ee7b5881bf2e158a0514f2150aabe2c68b23": "Flap", // Monad
+  "0x777777751622c0d3258f214f9df38e35bf45baf3": "Zora",
+  "0x6f6b8f1a20703309951a5127c45b49b1cd981a22": "nad.fun", // Monad
 };
 
 export const BRIDGES: Record<string, string> = {

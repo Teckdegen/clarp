@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Flag, FlagOff } from "lucide-react";
 import { ScoreRing, StatRow, TextTabs, TokenHero } from "@/components/Uni";
 import { LaunchChart, OutcomesCard } from "@/components/WalletDash";
-import { Findings, NetworkView, LaunchesTable, StepLog, TraceView } from "@/components/sections";
+import { Findings, NetworkView, LaunchesTable, SolanaView, StepLog, TraceView } from "@/components/sections";
 import { ChainBadge, CopyButton } from "@/components/ui";
 import { chainByKey, explorerAddress } from "@/lib/chains";
 import { ago, shortAddr } from "@/lib/format";
@@ -172,7 +172,7 @@ export default function AddressPage() {
                 ) : tab === "findings" ? (
                   <Findings findings={report.findings} />
                 ) : tab === "launches" ? (
-                  <LaunchesTable l={report.launches} />
+                  <><LaunchesTable l={report.launches} /><SolanaView s={report.solana} /></>
                 ) : (
                   <>
                     <TraceView t={report.trace} />

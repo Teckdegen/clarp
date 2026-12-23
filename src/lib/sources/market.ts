@@ -204,3 +204,25 @@ export async function ethPriceAt(unix: number): Promise<number | undefined> {
   const r = await fetchJson<{ coins?: Record<string, { price?: number }> }>(`https://coins.llama.fi/prices/historical/${unix}/coingecko:ethereum`, { ttl: 3600, timeoutMs: 8000 }).catch(() => undefined);
   return r?.coins?.["coingecko:ethereum"]?.price;
 }
+
+export interface GeckoToken {
+  name?: string;
+  symbol?: string;
+  priceUsd?: number;
+  marketCap?: number;
+  liquidityUsd?: number;
+  volume24h?: number;
+}
+
+/** Up to 30 tokens in one call. Still knows tokens DexScreener dropped because nobody trades them anymore. */
+export async function geckoTokens(chain: Chain, addresses: string[]): Promise<Map<string, GeckoToken>> {
+  const out = new Map<string, GeckoToken>();
+  if (!chain.gecko || !addresses.length) return out;
+  const r = await fetchJson<{
+    data?: { attributes: { address: string; name?: string; symbol?: string; price_usd?: string | null; fdv_usd?: string | null; market_cap_usd?: string | null; total_reserve_in_usd?: string | null; volume_usd?: { h24?: string | null } } }[];
+  }>(`https://api.geckoterminal.com/api/v2/networks/${chain.gecko}/tokens/multi/${addresses.slice(0, 30).join(",")}`, { ttl: 600 });
+  const n = (v?: string | null) => (v === undefined || v === null || !Number.isFinite(Number(v)) ? undefined : Number(v));
+  for (const { attributes: a } of r.data ?? [])
+    out.set(a.address.toLowerCase(), { name: a.name, symbol: a.symbol, priceUsd: n(a.price_usd), marketCap: n(a.market_cap_usd) ?? n(a.fdv_usd), liquidityUsd: n(a.total_reserve_in_usd), volume24h: n(a.volume_usd?.h24) });
+  return out;
+}

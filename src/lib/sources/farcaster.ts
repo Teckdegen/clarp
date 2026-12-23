@@ -1,6 +1,7 @@
 // Farcaster creator profile: free public client API, no key.
 import { fetchJson } from "../http";
 import type { CreatorProfile } from "../types";
+import { isSolAddress } from "./solana";
 
 const API = "https://api.farcaster.xyz/v2";
 
@@ -23,9 +24,9 @@ interface FcCast {
   embeds?: unknown;
 }
 
-export async function farcasterUser(fid: number): Promise<{ user: FcUser; custody?: string; ethWallets: string[]; spamLabel?: number } | undefined> {
+export async function farcasterUser(fid: number): Promise<{ user: FcUser; custody?: string; ethWallets: string[]; solanaWallets: string[]; spamLabel?: number } | undefined> {
   try {
-    const r = await fetchJson<{ result: { user: FcUser; extras?: { custodyAddress?: string; ethWallets?: string[]; publicSpamLabel?: string } } }>(`${API}/user?fid=${fid}`, {
+    const r = await fetchJson<{ result: { user: FcUser; extras?: { custodyAddress?: string; ethWallets?: string[]; solanaWallets?: string[]; publicSpamLabel?: string } } }>(`${API}/user?fid=${fid}`, {
       ttl: 3600,
       timeoutMs: 10000,
     });
@@ -35,6 +36,7 @@ export async function farcasterUser(fid: number): Promise<{ user: FcUser; custod
       user: r.result.user,
       custody: ex?.custodyAddress?.toLowerCase(),
       ethWallets: (ex?.ethWallets ?? []).filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a)).map((a) => a.toLowerCase()),
+      solanaWallets: (ex?.solanaWallets ?? []).filter(isSolAddress),
       spamLabel: spam !== undefined ? Number(spam) : undefined,
     };
   } catch {
@@ -79,6 +81,7 @@ export async function creatorProfile(
       x: u.user.connectedAccounts?.find((a) => a.platform === "x")?.username,
       custody: u.custody,
       ethWallets: u.ethWallets,
+      solanaWallets: u.solanaWallets,
       spamLabel: u.spamLabel,
       casts: {
         sampled: cs.length,

@@ -11,6 +11,7 @@ import { scanStamp } from "../stamp";
 import { walletCoverage } from "./coverage";
 import { warmIndex } from "../sources/deployers";
 import { funderNetworks, scoreNetworks } from "./network";
+import { scoreSolana, solanaDetail, solanaHistory } from "./solana";
 
 export async function scanWallet(address: string, chainHint: ChainKey | undefined, lists: LocalLists, emit: Emit): Promise<WalletReport> {
   warmIndex(); // background: keeps the Clanker launcher index fresh for the funder checks
@@ -24,6 +25,12 @@ export async function scanWallet(address: string, chainHint: ChainKey | undefine
     });
     done(`${h.total} launches · ${h.rugged} rugged · ${h.dead} dead · ${h.alive} alive`, h.rugged + h.dead > h.alive ? "warn" : "ok");
     return h;
+  });
+
+  const solana = await step(ctx, "solana", "Solana & pump.fun launches", async (done) => {
+    const s = await solanaHistory([a], [], (m) => emit({ t: "step", id: "solana", label: "Solana & pump.fun launches", status: "run", detail: m }));
+    done(solanaDetail(s), s.wallets.some((w) => w.isRugger) ? "warn" : s.wallets.length || !s.failed.length ? "ok" : "skip");
+    return s;
   });
 
   const trace = await step(ctx, "trace", "Funding trace (auto chain)", async (done) => {
@@ -56,11 +63,12 @@ export async function scanWallet(address: string, chainHint: ChainKey | undefine
   const flagged = lists.flagged.some((f) => f.toLowerCase() === a);
   const ds = scoreDev({ primary: a, wallets: [{ address: a, role: "wallet" }], flagged, goplusFlags }, launches, trace);
   const ns = scoreNetworks(network);
+  const ss = scoreSolana(solana);
   const coverage = walletCoverage(chainHint ?? "base", launches, trace);
   // an incomplete scan can't call a wallet clean
   const cap = coverage.missing.length ? 64 : 100;
-  const score = Math.max(0, Math.min(cap, Math.round(ds.score + ns.devDelta)));
-  const findings = [...ds.findings, ...ns.findings.filter((f) => f.area === "dev")];
+  const score = Math.max(0, Math.min(cap, Math.round(ds.score + ns.devDelta + ss.devDelta)));
+  const findings = [...ds.findings, ...ss.findings, ...ns.findings.filter((f) => f.area === "dev")];
   return {
     version: 1,
     stamp: scanStamp(),
@@ -68,6 +76,7 @@ export async function scanWallet(address: string, chainHint: ChainKey | undefine
     chain: chain.key,
     address: a,
     launches,
+    solana,
     trace,
     network,
     goplusFlags,

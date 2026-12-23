@@ -4,7 +4,7 @@ import { pool } from "../http";
 import { LAUNCHPAD_FACTORIES } from "../labels";
 import { clankerDeployedBy, clankerVersion, type ClankerToken } from "../sources/clanker";
 import { hasHistory, walletTxs } from "../sources/history";
-import { bestPair, dexTokens, geckoPriceRange } from "../sources/market";
+import { bestPair, dexTokens, geckoPriceRange, geckoTokens } from "../sources/market";
 import { getReceipt, hasRpc, mintedTokens } from "../sources/rpc";
 import type { Launch, LaunchHistory } from "../types";
 import { classifyLaunch } from "./classify";
@@ -16,7 +16,10 @@ const NOT_LAUNCHED = new Set([
   "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", // WETH mainnet
   "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", // WBNB
   "0x82af49447d8a07e3bd95bd0d56f35241523fbab1", // WETH arbitrum
+  "0x0bd7d308f8e1639fab988df18a8011f41eacad73", // WETH robinhood
 ]);
+
+const KNOWN_PADS = new Set(Object.values(LAUNCHPAD_FACTORIES));
 
 const MAX_ANALYSE = 60;
 const MAX_ATH_LOOKUPS = 12;
@@ -60,6 +63,9 @@ async function genericLaunches(chain: Chain, wallet: string, skipTx: Set<string>
       // explorers give method names; without them (Alchemy) every recent tx is a candidate
       (hasMethodNames ? /deploy|create|launch/i.test(tx.functionName ?? "") : true),
   );
+  // known launchpads first: without method names only a dozen transactions get opened
+  const known = (tx: (typeof own)[number]) => Boolean(tx.to && LAUNCHPAD_FACTORIES[tx.to.toLowerCase()]);
+  candidates.sort((a, b) => Number(known(b)) - Number(known(a)));
   const picked = candidates.slice(0, hasMethodNames ? MAX_RECEIPTS_PER_CHAIN : 12);
   const found = await pool(picked, 4, async (tx) => {
     const receipt = await getReceipt(chain, tx.hash);
@@ -148,6 +154,13 @@ export async function launchHistory(
           _hasMarket: true,
         });
       }
+      const dropped = list.filter((l) => l.marketCap === undefined);
+      const gecko = await geckoTokens(chain, dropped.map((l) => l.address)).catch(() => undefined);
+      for (const l of dropped) {
+        const g = gecko?.get(l.address);
+        if (!g) continue;
+        Object.assign(l, { name: l.name ?? g.name, symbol: l.symbol ?? g.symbol, marketCap: g.marketCap, liquidityUsd: g.liquidityUsd, _volume: g.volume24h, _price: g.priceUsd, _hasMarket: g.marketCap !== undefined || (g.liquidityUsd !== undefined && g.liquidityUsd < 1000) });
+      }
     } catch (e) {
       notes.push(`DexScreener ${chain.name}: ${(e as Error).message}`);
     }
@@ -189,7 +202,7 @@ export async function launchHistory(
     delete l._hasMarket;
   }
   const analysed = rugged + dead + alive;
-  const shown = toAnalyse.filter((l) => !(l.status === "UNKNOWN" && !l.symbol));
+  const shown = toAnalyse.filter((l) => !(l.status === "UNKNOWN" && !l.symbol && !KNOWN_PADS.has(l.launchpad ?? "")));
   return {
     total: Math.max(shown.length + (all.length - toAnalyse.length), clankerTotal),
     analysed,

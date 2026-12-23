@@ -58,6 +58,7 @@ export interface CreatorProfile {
   custody?: string;
   /** every ETH wallet tied to the account (alts included) */
   ethWallets: string[];
+  solanaWallets?: string[];
   /** Farcaster's spam label: 0 spammy, 1 unsure, 2 not spammy */
   spamLabel?: number;
   /** recent casting activity */
@@ -180,6 +181,49 @@ export interface LaunchHistory {
   launches: Launch[];
   chainsChecked: ChainKey[];
   notes: string[];
+}
+
+export interface SolanaCoin {
+  mint: string;
+  name?: string;
+  symbol?: string;
+  image?: string;
+  launchpad: string;
+  createdAt?: string;
+  marketCap?: number;
+  athMarketCap?: number;
+  status: LaunchStatus;
+  reason?: string;
+}
+
+export interface SolanaWallet {
+  address: string;
+  /** how it ties to the dev, strongest first */
+  link: "farcaster" | "sent" | "received" | "funder";
+  via: string;
+  /** 0 = tied to the dev, 1+ = funding hops back from there */
+  depth: number;
+  /** every launch we know of; the statuses cover the ones we could check */
+  total: number;
+  rugged: number;
+  dead: number;
+  alive: number;
+  coins: SolanaCoin[];
+  /** exchange, bot or service: not followed */
+  busy?: boolean;
+  fundedBy?: string;
+  fundedSol?: number;
+  fundedAt?: string;
+  fundTx?: string;
+  /** sources that didn't answer */
+  unread: string[];
+  isRugger: boolean;
+}
+
+export interface SolanaReport {
+  wallets: SolanaWallet[];
+  /** bridges that didn't answer */
+  failed: string[];
 }
 
 export type HopKind = "eoa" | "hub" | "contract" | "bridge" | "mixer" | "unknown";
@@ -616,6 +660,7 @@ export interface TokenReport {
   holders?: HolderAnalysis;
   dev?: DevInfo;
   launches?: LaunchHistory;
+  solana?: SolanaReport;
   trace?: FundingTrace;
   network?: FunderNetwork[];
   tech?: TechInfo;
@@ -633,6 +678,7 @@ export interface WalletReport {
   chain: ChainKey;
   address: string;
   launches?: LaunchHistory;
+  solana?: SolanaReport;
   trace?: FundingTrace;
   network?: FunderNetwork[];
   goplusFlags: string[];

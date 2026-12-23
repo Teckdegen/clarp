@@ -6,7 +6,7 @@ import { IncompleteNote, SameTickerList, SinceLast } from "@/components/ScanNote
 import { ShareMenu } from "@/components/Share";
 import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, profit, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
-import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, StepLog, TechView, TraceView } from "@/components/sections";
+import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, SolanaView, StepLog, TechView, TraceView } from "@/components/sections";
 import { Addr, Badge, Box, ChainBadge, CopyButton, KV, Row, Stat } from "@/components/ui";
 import { chainByKey, explorerToken } from "@/lib/chains";
 import { changes, keepSaved } from "@/lib/diff";
@@ -274,6 +274,7 @@ export default function TokenPage() {
               <>
                 <CreatorCard c={report.token.creator} />
                 <LaunchesTable l={report.launches} current={report.token.address} />
+                <SolanaView s={report.solana} />
               </>
             ) : tab === "trace" ? (
               <><TraceView t={report.trace} /><NetworkView nets={report.network} trace={report.trace} chainHint={chain} /></>

@@ -5,7 +5,7 @@ import { AlertTriangle, ArrowDown, CheckCircle2, CircleDashed, ExternalLink, Inf
 import { chainById, chainByKey, explorerTx, type ChainKey } from "@/lib/chains";
 import { ago, date, pct, shortAddr, usd } from "@/lib/format";
 import type { StepState } from "@/lib/useScan";
-import type { CreatorInfo, Finding, FunderNetwork, FundingTrace, Holder, HolderAnalysis, LaunchHistory, TraderAnalysis, MixerSignal, TechCheck, TechGroup, TechInfo, TradeFlow } from "@/lib/types";
+import type { CreatorInfo, Finding, FunderNetwork, FundingTrace, Holder, HolderAnalysis, LaunchHistory, SolanaReport, TraderAnalysis, MixerSignal, TechCheck, TechGroup, TechInfo, TradeFlow } from "@/lib/types";
 import { Addr, Badge, ChainBadge, Empty, LabelBadge, Spinner } from "./ui";
 
 export function StepLog({ steps, running }: { steps: StepState[]; running: boolean }) {
@@ -305,6 +305,57 @@ export function LaunchesTable({ l, current }: { l?: LaunchHistory; current?: str
       ) : (
         <Empty>No launches found for this wallet.</Empty>
       )}
+    </div>
+  );
+}
+
+/** The dev's Solana wallets, what they launched there, and who funded them. Hidden when there's nothing tied to the dev. */
+export function SolanaView({ s }: { s?: SolanaReport }) {
+  if (!s?.wallets.length) return null;
+  return (
+    <div className="border-t line p-4 sm:p-6">
+      <div className="text-[15px] font-medium">On Solana</div>
+      <ol className="mt-3 space-y-3">
+        {s.wallets.map((w) => (
+          <li key={w.address} className={`min-w-0 rounded-2xl p-4 ring-1 ${w.isRugger ? "bg-[#ff5f52]/10 ring-[#ff5f52]/40" : "bg-[var(--panel-2)] ring-[var(--line)]"}`}>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {w.depth > 0 && <Badge tone="slate">{`HOP ${w.depth}`}</Badge>}
+              <a href={`https://solscan.io/account/${w.address}`} target="_blank" rel="noreferrer" className="font-medium underline decoration-white/25 underline-offset-4 hover:decoration-white">
+                {`${w.address.slice(0, 4)}…${w.address.slice(-4)}`}
+              </a>
+              <span className="text-[13px] muted">{w.via}</span>
+            </div>
+            <div className="mt-1.5 text-[13.5px]">
+              {w.busy && !w.total ? (
+                <span className="muted">Exchange or busy service, so the trail stops here</span>
+              ) : w.total ? (
+                <>
+                  {w.total.toLocaleString()} launch{w.total === 1 ? "" : "es"}
+                  {w.rugged + w.dead > 0 && <span className="text-[#ff5f52]"> · {w.rugged + w.dead} of {w.rugged + w.dead + w.alive} checked rugged or died</span>}
+                </>
+              ) : w.unread.some((u) => u !== "funding") ? (
+                <span className="muted">Couldn&apos;t read their launches</span>
+              ) : (
+                <span className="muted">No launches found</span>
+              )}
+            </div>
+            {w.coins.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {w.coins.slice(0, 5).map((c) => (
+                  <a key={c.mint} href={c.launchpad === "pump.fun" ? `https://pump.fun/coin/${c.mint}` : `https://solscan.io/token/${c.mint}`} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 text-[13px] hover:underline">
+                    <span className="min-w-0 truncate">
+                      ${c.symbol ?? c.mint.slice(0, 6)} <span className="muted">{c.launchpad} · {ago(c.createdAt)}</span>
+                    </span>
+                    <span className={`shrink-0 ${c.status === "RUGGED" || c.status === "DEAD" ? "text-[#ff5f52]" : c.status === "ALIVE" ? "text-[#40b66b]" : "muted"}`}>
+                      {({ RUGGED: "rugged", DEAD: "dead", ALIVE: "alive", TOO_NEW: "new", UNKNOWN: "?" } as const)[c.status]}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

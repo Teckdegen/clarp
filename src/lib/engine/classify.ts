@@ -8,6 +8,8 @@ export interface LaunchMetrics {
   holders?: number;
   volume24h?: number;
   athMarketCap?: number;
+  /** Last trade, where the source tells us. */
+  lastTradeAt?: string;
   /** Whether any market data source knew the token at all. */
   hasMarket: boolean;
 }
@@ -23,6 +25,8 @@ export const RUG_RULES = {
   /** Abandoned: older than this, almost no holders and no volume. */
   abandonedDays: 3,
   abandonedHolders: 15,
+  /** Nobody has traded it for this long. */
+  silentDays: 14,
 };
 
 export function classifyLaunch(m: LaunchMetrics, now = Date.now()): { status: LaunchStatus; reason: string; drawdown?: number } {
@@ -48,6 +52,8 @@ export function classifyLaunch(m: LaunchMetrics, now = Date.now()): { status: La
   ) {
     return { status: "DEAD", reason: `abandoned: ${m.holders} holders, no volume`, drawdown };
   }
+  const silent = m.lastTradeAt ? (now - Date.parse(m.lastTradeAt)) / 86_400_000 : 0;
+  if (silent > RUG_RULES.silentDays) return { status: "DEAD", reason: `no trades in ${Math.round(silent)} days`, drawdown };
   return { status: "ALIVE", reason: m.marketCap !== undefined ? `mcap $${fmt(m.marketCap)}` : "trading", drawdown };
 }
 

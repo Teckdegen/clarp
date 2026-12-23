@@ -24,6 +24,7 @@ import { geckoTopPool } from "../sources/market";
 import type { ExplorerTokenTx } from "../sources/explorer";
 import { creatorProfile } from "../sources/farcaster";
 import { warmIndex } from "../sources/deployers";
+import { scoreSolana, solanaDetail, solanaHistory } from "./solana";
 import { funderNetworks, scoreNetworks } from "./network";
 
 const V5_SUPPLY = 1_000_000_000;
@@ -296,6 +297,15 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
       })
     : undefined;
 
+  const solWallets = token.creator?.profile?.solanaWallets ?? [];
+  const solana = devAddrs.length
+    ? await step(ctx, "solana", "Solana & pump.fun launches", async (done) => {
+        const s = await solanaHistory(devAddrs, solWallets, (m) => emit({ t: "step", id: "solana", label: "Solana & pump.fun launches", status: "run", detail: m }));
+        done(solanaDetail(s), s.wallets.some((w) => w.isRugger) ? "warn" : s.wallets.length || !s.failed.length ? "ok" : "skip");
+        return s;
+      })
+    : undefined;
+
   const trace = devAddrs.length
     ? await step(ctx, "trace", "Funding trace (3 hops, auto chain)", async (done) => {
         const r = await traceAuto(traceChains((launches?.launches ?? []).map((l) => l.chain), chain.key), devAddrs[0], lists, (m) =>
@@ -401,6 +411,9 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
   hs.score = clamp(hs.score + ns.holderDelta);
   ds.score = clamp(ds.score + ns.devDelta);
   for (const x of ns.findings) (x.area === "holders" ? hs : ds).findings.push(x);
+  const ss = scoreSolana(solana);
+  ds.score = clamp(ds.score + ss.devDelta);
+  ds.findings.push(...ss.findings);
   const ts = scoreTraders(traders);
   hs.score = clamp(hs.score + ts.holderDelta);
   ds.score = clamp(ds.score + ts.devDelta);
@@ -428,6 +441,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
     traders,
     dev,
     launches,
+    solana,
     trace,
     network,
     tech,

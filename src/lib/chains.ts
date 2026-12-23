@@ -124,6 +124,8 @@ export const CHAINS: Record<ChainKey, Chain> = {
     short: "HOOD",
     nativeSymbol: "ETH",
     alchemy: "robinhood-mainnet", // chain id 4663 confirmed via Alchemy
+    dexscreener: "robinhood",
+    gecko: "robinhood",
     explorer: "https://explorer.chain.robinhood.com", // unverified
     color: "#ccff00",
   },
