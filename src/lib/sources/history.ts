@@ -31,7 +31,7 @@ interface AlchemyTransfer {
   metadata?: { blockTimestamp?: string };
 }
 
-async function assetTransfers(chain: Chain, params: Record<string, unknown>, maxPages = 3): Promise<AlchemyTransfer[]> {
+async function assetTransfers(chain: Chain, params: Record<string, unknown>, maxPages = 3, ttl = 300): Promise<AlchemyTransfer[]> {
   const url = alchemyUrl(chain);
   if (!url) throw new Error("no alchemy");
   const out: AlchemyTransfer[] = [];
@@ -40,7 +40,7 @@ async function assetTransfers(chain: Chain, params: Record<string, unknown>, max
     const r = await fetchJson<{ result?: { transfers: AlchemyTransfer[]; pageKey?: string }; error?: { message: string } }>(url, {
       method: "POST",
       body: { jsonrpc: "2.0", id: 1, method: "alchemy_getAssetTransfers", params: [{ fromBlock: "0x0", withMetadata: true, ...params, ...(pageKey ? { pageKey } : {}) }] },
-      ttl: 300,
+      ttl,
     });
     if (r.error) throw new Error(`alchemy: ${r.error.message}`);
     out.push(...(r.result?.transfers ?? []));
@@ -180,4 +180,43 @@ export async function paymentsFrom(chain: Chain, address: string, max = 10_000):
   }
   const times = rows.map((r) => r.at).filter(Boolean) as string[];
   return { to, read: rows.length, since: times.length ? times.reduce((m, x) => (x < m ? x : m)) : undefined, capped };
+}
+
+/** v5 token addresses all end in "cccc". Every one a wallet holds on this chain, as raw balances. */
+export async function v5Balances(chain: Chain, wallet: string): Promise<{ address: string; raw: bigint }[]> {
+  const url = alchemyUrl(chain);
+  if (!url) return [];
+  const out: { address: string; raw: bigint }[] = [];
+  let pageKey: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const r = await fetchJson<{ result?: { tokenBalances: { contractAddress: string; tokenBalance: string | null }[]; pageKey?: string }; error?: { message: string } }>(url, {
+      method: "POST",
+      body: { jsonrpc: "2.0", id: 1, method: "alchemy_getTokenBalances", params: [wallet, "erc20", { maxCount: 100, ...(pageKey ? { pageKey } : {}) }] },
+      ttl: 120,
+    });
+    if (r.error) throw new Error(`alchemy: ${r.error.message}`);
+    for (const t of r.result?.tokenBalances ?? []) {
+      if (!/cccc$/i.test(t.contractAddress) || !t.tokenBalance || t.tokenBalance === "0x") continue;
+      const raw = BigInt(t.tokenBalance);
+      if (raw > 0n) out.push({ address: t.contractAddress.toLowerCase(), raw });
+    }
+    pageKey = r.result?.pageKey;
+    if (!pageKey) break;
+  }
+  return out;
+}
+
+/** The chain's newest block, never cached. */
+export async function latestBlock(chain: Chain): Promise<number> {
+  const url = rpcUrl(chain);
+  if (!url) throw new Error("no RPC");
+  const r = await fetchJson<{ result?: string }>(url, { method: "POST", body: { jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }, ttl: 0 });
+  if (!r.result) throw new Error("no block");
+  return parseInt(r.result, 16);
+}
+
+/** Every move of a token since a block, oldest first. Barely cached, so alerts stay fresh. */
+export async function movesSince(chain: Chain, token: string, block: number): Promise<ExplorerTokenTx[]> {
+  if (!hasAlchemy(chain)) throw new Error("no live feed for this chain");
+  return (await assetTransfers(chain, { category: ["erc20"], contractAddresses: [token], order: "asc", maxCount: "0x3e8", fromBlock: `0x${block.toString(16)}` }, 3, 15)).map(toTokenTx);
 }

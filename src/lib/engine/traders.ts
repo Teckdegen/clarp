@@ -157,6 +157,12 @@ export function computePnl(
   return { wallets: [...by.values()], swaps, priced, devTrades };
 }
 
+/** Can normal people sell? Wallets that bought, minus the dev's side, and how many of them got out. */
+export function exitsOf(traders: Pick<TraderPnl, "role" | "buys" | "sells">[]): { buyers: number; sellers: number } {
+  const normal = traders.filter((w) => w.buys > 0 && w.role !== "dev" && w.role !== "linked");
+  return { buyers: normal.length, sellers: normal.filter((w) => w.sells > 0).length };
+}
+
 const LATE_TXS = 60;
 
 /** Busy tokens are read from launch up to a cap. The dev's own trades after that point still count, so fetch them. */
@@ -283,6 +289,7 @@ export async function gatherTraders(
       const all = sum(winners, "pnlUsd");
       return all > 0 ? (sum(winners.slice(0, 10), "pnlUsd") / all) * 100 : 0;
     })(),
+    exits: exitsOf(traders),
     insiderProfit: sum(insiders, "pnlUsd"),
     insiderCashedOut: sum(insiders, "sellUsd") - sum(insiders, "buyUsd"),
     linkedWinners: traced.filter((w) => w.links.some((x) => /dev|holder|top trader|same token source/.test(x))).length,
@@ -326,6 +333,10 @@ export function scoreTraders(t: TraderAnalysis | undefined): { holderDelta: numb
       area: "holders",
       text: `Split or airdrop dump: ${d.isDev ? "the dev" : `${d.address.slice(0, 6)}…${d.address.slice(-4)}`} sent tokens to ${d.recipients} wallets that then sold ${usd(d.soldUsd)}`,
     });
+  }
+  if (t.exits && t.exits.buyers >= 30 && t.exits.sellers === 0) {
+    holderDelta -= 30;
+    f.push({ severity: "red", area: "contract", text: `${t.exits.buyers} normal wallets bought and none has sold: you may not be able to get out` });
   }
   const linked = t.linkedWinners;
   if (linked >= 3) {

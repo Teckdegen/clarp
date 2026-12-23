@@ -183,6 +183,36 @@ export interface LaunchHistory {
   notes: string[];
 }
 
+/** One Clanker v5 token a wallet holds. */
+export interface Bag {
+  chain: ChainKey;
+  address: string;
+  name: string;
+  symbol: string;
+  image?: string;
+  tokens: number;
+  valueUsd?: number;
+  marketCap?: number;
+  liquidityUsd?: number;
+  /** this wallet launched it */
+  mine: boolean;
+  warned: boolean;
+  /** the dev's Clanker record, this token included */
+  dev?: { launches: number; analysed: number; bad: number };
+  flag?: "rugger" | "warned" | "dead";
+}
+
+export interface BagsReport {
+  wallet: string;
+  total: number;
+  valueUsd: number;
+  bags: Bag[];
+  /** chains that didn't answer */
+  failed: string[];
+  /** tokens that couldn't be looked up */
+  unread: number;
+}
+
 export interface SolanaCoin {
   mint: string;
   name?: string;
@@ -374,6 +404,8 @@ export interface TraderAnalysis {
   /** % of all profit taken by the top 10 */
   top10Share: number;
   insiderProfit: number;
+  /** normal wallets (no dev, no linked) that bought, and how many of those sold */
+  exits?: { buyers: number; sellers: number };
   /** sold minus bought, dev + linked */
   insiderCashedOut: number;
   linkedWinners: number;

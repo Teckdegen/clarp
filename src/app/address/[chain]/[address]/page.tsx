@@ -6,14 +6,15 @@ import { Flag, FlagOff } from "lucide-react";
 import { ScoreRing, StatRow, TextTabs, TokenHero } from "@/components/Uni";
 import { LaunchChart, OutcomesCard } from "@/components/WalletDash";
 import { Findings, NetworkView, LaunchesTable, SolanaView, StepLog, TraceView } from "@/components/sections";
+import { BagsView } from "@/components/Bags";
 import { ChainBadge, CopyButton } from "@/components/ui";
 import { chainByKey, explorerAddress } from "@/lib/chains";
 import { ago, shortAddr } from "@/lib/format";
 import { addHistory, flagWallet, isStale, getFlagged, loadReport, saveReport, subscribe, unflagWallet } from "@/lib/store";
-import type { WalletReport } from "@/lib/types";
+import type { BagsReport, WalletReport } from "@/lib/types";
 import { useScan } from "@/lib/useScan";
 
-type Tab = "launches" | "trace" | "findings" | "log";
+type Tab = "launches" | "bags" | "trace" | "findings" | "log";
 
 const DEV_LINE: Record<string, string> = {
   CLEAN: "Clean record.",
@@ -25,7 +26,9 @@ const DEV_LINE: Record<string, string> = {
 export default function AddressPage() {
   const { chain, address } = useParams<{ chain: string; address: string }>();
   const [report, setReport] = useState<WalletReport>();
-  const [tab, setTab] = useState<Tab>("launches");
+  const [picked, setTab] = useState<Tab>();
+  const [bags, setBags] = useState<BagsReport>();
+  const [bagsFailed, setBagsFailed] = useState(false);
   const [flagged, setFlaggedState] = useState(false);
   const { run, steps, running, error } = useScan<WalletReport>("wallet");
 
@@ -33,7 +36,7 @@ export default function AddressPage() {
     const r = await run(address);
     if (!r) return;
     setReport(r);
-    setTab((cur) => (cur === "log" ? "launches" : cur));
+    setTab((cur) => (cur === "log" ? undefined : cur));
     await saveReport("wallet", r.chain, r.address, r);
     await addHistory({ kind: "wallet", chain: r.chain, address: r.address, devLabel: r.devLabel, total: r.devScore, at: r.scannedAt });
     if (r.devLabel === "RUGGER" && r.launches && r.launches.rugged + r.launches.dead >= 3) {
@@ -61,6 +64,19 @@ export default function AddressPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chain, address]);
 
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setBags(undefined);
+    setBagsFailed(false);
+    fetch(`/api/bags?address=${address}`, { signal: ctrl.signal })
+      .then(async (r) => (r.ok ? setBags(await r.json()) : setBagsFailed(true)))
+      .catch((e) => e.name !== "AbortError" && setBagsFailed(true));
+    return () => ctrl.abort();
+  }, [address]);
+
+  // a wallet that never launched anything is a holder: lead with what it holds
+  const holder = report?.launches?.total === 0 && Boolean(bags?.total);
+  const tab: Tab = picked ?? (holder ? "findings" : "launches");
   const c = chainByKey(report?.chain ?? chain);
 
   async function toggleFlag() {
@@ -91,7 +107,7 @@ export default function AddressPage() {
     <div className="mx-auto max-w-[1200px] px-4 pb-24 pt-6 sm:px-6 sm:pt-8">
       <TokenHero
         name={shortAddr(address, 6, 4)}
-        symbol="Dev wallet"
+        symbol={holder ? "Wallet" : "Dev wallet"}
         seed={address}
         ring={
           <>
@@ -112,14 +128,28 @@ export default function AddressPage() {
           <p className="mt-2 font-sans text-[14px] text-[var(--muted)]">{error}</p>
         </div>
       ) : !report ? (
-        <div className="mt-8 overflow-hidden glass rounded-2xl">
-          <StepLog steps={steps} running />
+        <div className="mt-8 space-y-4">
+          {/* bags load in seconds, the dev scan takes longer */}
+          {bags && bags.total > 0 && (
+            <div className="overflow-hidden glass rounded-2xl">
+              <BagsView b={bags} />
+            </div>
+          )}
+          <div className="overflow-hidden glass rounded-2xl">
+            <StepLog steps={steps} running />
+          </div>
         </div>
       ) : (
         <div className="mt-8">
           <div className="min-w-0 space-y-10">
             <IncompleteNote c={report.coverage} running={running} onRetry={scan} />
-            <LaunchChart r={report} />
+            {holder ? (
+              <div className="overflow-hidden glass rounded-2xl">
+                <BagsView b={bags} />
+              </div>
+            ) : (
+              <LaunchChart r={report} />
+            )}
             <StatRow
               items={[
                 { k: "Launches", v: l?.total ?? "—" },
@@ -159,6 +189,8 @@ export default function AddressPage() {
               <TextTabs<Tab>
                 tabs={[
                   { id: "launches", label: "Launches" },
+                  // already at the top of the page for a holder
+                  ...(holder ? [] : [{ id: "bags" as const, label: bags?.total ? `Bags ${bags.total}` : "Bags" }]),
                   { id: "trace", label: "Funding" },
                   { id: "findings", label: "Findings" },
                   { id: "log", label: running ? "Log ●" : "Log" },
@@ -171,6 +203,8 @@ export default function AddressPage() {
                   <StepLog steps={steps} running={running} />
                 ) : tab === "findings" ? (
                   <Findings findings={report.findings} />
+                ) : tab === "bags" ? (
+                  <BagsView b={bags} error={bagsFailed} />
                 ) : tab === "launches" ? (
                   <><LaunchesTable l={report.launches} /><SolanaView s={report.solana} /></>
                 ) : (

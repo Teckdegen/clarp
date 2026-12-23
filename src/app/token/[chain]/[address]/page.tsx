@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { AtSign, ExternalLink, LineChart, ScanSearch } from "lucide-react";
 import { IncompleteNote, SameTickerList, SinceLast } from "@/components/ScanNotes";
 import { ShareMenu } from "@/components/Share";
+import { AlertButton, AlertFeed, useSellAlerts } from "@/components/SellAlerts";
+import { ExitCheck } from "@/components/ExitCheck";
 import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, profit, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
 import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, SolanaView, StepLog, TechView, TraceView } from "@/components/sections";
@@ -44,6 +46,7 @@ export default function TokenPage() {
   const [kept, setKept] = useState(false);
   const [autoFlagged, setAutoFlagged] = useState<string>();
   const { run, steps, running, error } = useScan<TokenReport>("token");
+  const alerts = useSellAlerts(report);
 
   const scan = useCallback(async () => {
     const prev = await loadReport<TokenReport>("token", chain, address);
@@ -138,7 +141,14 @@ export default function TokenPage() {
         symbol={t?.symbol ? `$${t.symbol}` : undefined}
         image={t?.image}
         seed={address}
-        actions={report && s ? <ShareMenu r={report} /> : undefined}
+        actions={
+          report && s ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <ShareMenu r={report} />
+              {alerts.who.size > 0 && <AlertButton on={alerts.on} toggle={alerts.toggle} />}
+            </div>
+          ) : undefined
+        }
         ring={
           <>
             <span className="sm:hidden">
@@ -151,6 +161,8 @@ export default function TokenPage() {
         }
       />
       <div className="mt-6 border-t line" />
+
+      {report && <AlertFeed r={report} a={alerts} />}
 
       {autoFlagged && (
         <div className="mt-6 glass rounded-2xl px-4 py-3 font-sans text-[13px] text-[var(--muted)]">
@@ -192,6 +204,8 @@ export default function TokenPage() {
                 { k: "Insider profit", v: report.traders ? profit(report.traders.insiderProfit) : "not read", tone: (report.traders?.insiderProfit ?? 0) > 0 ? "green" : undefined },
               ]}
             />
+
+            <ExitCheck r={report} />
 
             <SinceLast since={report.since} />
 
