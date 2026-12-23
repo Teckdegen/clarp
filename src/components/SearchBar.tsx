@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { SendHorizontal } from "lucide-react";
 import { ago, shortAddr } from "@/lib/format";
 import { parseQuery, type SearchHit } from "@/lib/query";
+import { isOfficial } from "@/lib/official";
 import { getHistory, type HistoryEntry } from "@/lib/store";
+import { OfficialCheck } from "./Official";
 import { Avatar, money } from "./Uni";
 import { Spinner } from "./ui";
 
@@ -34,7 +36,9 @@ export function GlassSearch() {
       try {
         const r = await (await fetch(`/api/search?q=${encodeURIComponent(ticker)}`, { signal: ctrl.signal })).json();
         if (r.error) throw new Error(r.error);
-        setHits({ q: ticker, tokens: r.tokens });
+        // our own token goes first when it matches, so a copy is never on top of it
+        const tokens: SearchHit[] = r.tokens;
+        setHits({ q: ticker, tokens: [...tokens].sort((a, b) => Number(isOfficial(b.chain, b.address)) - Number(isOfficial(a.chain, a.address))) });
       } catch (e) {
         if ((e as Error).name !== "AbortError") setErr((e as Error).message);
       }
@@ -129,6 +133,7 @@ export function GlassSearch() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-medium">
                     {t.name} <span className="font-normal text-white/60">${t.symbol.replace(/^\$+/, "")}</span>
+                    {isOfficial(t.chain, t.address) && <OfficialCheck size={15} className="ml-1 align-[-2px]" />}
                   </span>
                   <span className="block text-[12px] text-white/60">
                     {shortAddr(t.address)} · {ago(t.deployedAt)}

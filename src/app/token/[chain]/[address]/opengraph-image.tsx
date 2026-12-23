@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { OG_SIZE, OgFrame, OgHome, OgPill } from "@/components/OgCard";
 import { fmt } from "@/lib/engine/classify";
+import { isOfficial } from "@/lib/official";
 import { logoData, tokenPreview } from "@/lib/preview";
 
 export const runtime = "nodejs";
@@ -9,7 +10,8 @@ export const size = OG_SIZE;
 export const contentType = "image/png";
 
 export default async function Image({ params }: { params: Promise<{ chain: string; address: string }> }) {
-  const { address } = await params;
+  const { chain, address } = await params;
+  const own = isOfficial(chain, address);
   const t = await tokenPreview(address);
   const headers = { "cache-control": "public, max-age=300, s-maxage=300" };
   if (!t) return new ImageResponse(<OgHome />, { ...size, headers });
@@ -29,8 +31,8 @@ export default async function Image({ params }: { params: Promise<{ chain: strin
             <div style={{ marginTop: 12, fontSize: 38, color: "rgba(255,255,255,.75)" }}>{`${t.symbol}${t.marketCap ? ` · $${fmt(t.marketCap)} mc` : ""}`}</div>
           </div>
         </div>
-        <div style={{ marginTop: 50, fontSize: 46, fontWeight: 600 }}>Is it a larp?</div>
-        <OgPill />
+        <div style={{ marginTop: 50, fontSize: 46, fontWeight: 600 }}>{own ? "The official Clarp token" : "Is it a larp?"}</div>
+        {!own && <OgPill />}
       </OgFrame>
     ),
     { ...size, headers },

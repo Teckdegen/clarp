@@ -6,6 +6,7 @@ import { IncompleteNote, SameTickerList, SinceLast } from "@/components/ScanNote
 import { ShareMenu } from "@/components/Share";
 import { AlertButton, AlertFeed, useSellAlerts } from "@/components/SellAlerts";
 import { ExitCheck } from "@/components/ExitCheck";
+import { OfficialNote, OfficialToken } from "@/components/Official";
 import { CheckPanel, LinkChips, PriceChart, ScoreRing, StatRow, TextTabs, TokenHero, XLogo, VolumeSplit, money, profit, verdictOf } from "@/components/Uni";
 import { BubbleMap } from "@/components/BubbleMap";
 import { CreatorCard, Findings, FlowView, TradersView, NetworkView, HoldersTable, LaunchesTable, SolanaView, StepLog, TechView, TraceView } from "@/components/sections";
@@ -14,6 +15,7 @@ import { chainByKey, explorerToken } from "@/lib/chains";
 import { changes, keepSaved } from "@/lib/diff";
 import { ago, shortAddr, signedPct, usd } from "@/lib/format";
 import { addHistory, flagWallet, isStale, loadReport, saveReport } from "@/lib/store";
+import { isOfficial } from "@/lib/official";
 import type { TokenReport } from "@/lib/types";
 import { useScan } from "@/lib/useScan";
 
@@ -45,6 +47,11 @@ function explorerName(href: string) {
 
 export default function TokenPage() {
   const { chain, address } = useParams<{ chain: string; address: string }>();
+  // our own token is never scanned or scored
+  return isOfficial(chain, address) ? <OfficialToken /> : <ScanPage chain={chain} address={address} />;
+}
+
+function ScanPage({ chain, address }: { chain: string; address: string }) {
   const [report, setReport] = useState<TokenReport>();
   const [loaded, setLoaded] = useState(false);
   const [tab, setTab] = useState<Tab>("holders");
@@ -124,6 +131,8 @@ export default function TokenPage() {
   const candles = report?.traders?.chart?.candles ?? [];
   const athPrice = candles.length ? Math.max(...candles.map((x) => x.h)) : undefined;
   const vd = s ? verdictOf(s.verdict) : undefined;
+  // the name is known seconds into a scan, so a copycat warning doesn't have to wait for the rest
+  const early = steps.find((x) => x.id === "resolve")?.detail?.match(/^(.*) \(\$(.*)\) on /);
   const partial = Boolean(report?.coverage?.missing.length);
   const site = t?.links.find((l) => /website|site|web/i.test(l.type))?.url;
   const twitter = t?.links.find((l) => /twitter|x$/i.test(l.type))?.url;
@@ -166,6 +175,8 @@ export default function TokenPage() {
         }
       />
       <div className="mt-6 border-t line" />
+
+      <OfficialNote chain={chain} address={address} symbol={t?.symbol ?? early?.[2]} name={t?.name ?? early?.[1]} />
 
       {report && <AlertFeed r={report} a={alerts} />}
 

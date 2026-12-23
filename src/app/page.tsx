@@ -1,4 +1,5 @@
 "use client";
+import { OfficialHome } from "@/components/Official";
 import { GlassSearch } from "@/components/SearchBar";
 
 export default function Home() {
@@ -10,6 +11,7 @@ export default function Home() {
         <div className="mt-9 text-left">
           <GlassSearch />
         </div>
+        <OfficialHome />
       </div>
     </section>
   );
