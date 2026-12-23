@@ -8,7 +8,7 @@ import { clankerFees, clankerHolders } from "../sources/clanker";
 import type { ExplorerTokenTx } from "../sources/explorer";
 import { blockscoutHolders, blockscoutToken } from "../sources/explorer";
 import { hasHistory, tokenTransfers } from "../sources/history";
-import { hasRpc, isContract, nonce } from "../sources/rpc";
+import { hasRpc, isContract, nonce, tokenBalance } from "../sources/rpc";
 import type { Cluster, Holder, HolderAnalysis, LocalLists, TokenInfo } from "../types";
 import { collapseRouters } from "./swaps";
 import { classifyAddress, findFunder } from "./trace";
@@ -45,6 +45,14 @@ async function loadHolders(chain: Chain, token: TokenInfo): Promise<{ source: st
 
 const amountOf = (t: ExplorerTokenTx) => Number(t.value) / 10 ** Number(t.tokenDecimal || 18);
 
+/** Clanker's list can leave out the dev's launch buy, so what the chain says about dev wallets wins. */
+export function withDevBalances(holders: Holder[], percents: Map<string, number>): Holder[] {
+  const out = holders.map((h) => (percents.has(h.address) ? { ...h, percent: percents.get(h.address)! } : h));
+  const known = new Set(holders.map((h) => h.address));
+  for (const [address, percent] of percents) if (!known.has(address) && percent > 0) out.push({ address, percent, tags: [] });
+  return out.sort((a, b) => b.percent - a.percent);
+}
+
 /** Tiny union-find for clustering wallets. */
 class Groups {
   private parent = new Map<string, string>();
@@ -77,12 +85,21 @@ export async function analyzeHolders(
   progress: (msg: string) => void,
   sink?: { transfers?: ExplorerTokenTx[]; isInfra?: (a: string) => boolean },
 ): Promise<HolderAnalysis> {
-  const { source, count, holders } = await loadHolders(chain, token);
+  const loaded = await loadHolders(chain, token);
+  const { source, count } = loaded;
   const dev = new Set(devWallets.map((d) => d.toLowerCase()));
   const pool_ = token.poolAddress?.toLowerCase();
   const tokenAddr = token.address.toLowerCase();
   const supply = token.isClanker ? CLANKER_SUPPLY : undefined;
   const pctOf = (tokens: number) => (supply ? (tokens / supply) * 100 : undefined);
+  const devPercents = new Map<string, number>();
+  if (supply && hasRpc(chain)) {
+    await pool([...dev].filter((a) => !INFRA.has(a)).slice(0, 12), 4, async (a) => {
+      const n = await tokenBalance(chain, token.address, a).catch(() => undefined);
+      if (n !== undefined) devPercents.set(a, (n / supply) * 100);
+    });
+  }
+  const holders = withDevBalances(loaded.holders, devPercents);
   const byAddr = new Map(holders.map((h) => [h.address, h]));
   const held = (a: string) => byAddr.get(a)?.percent ?? 0;
 

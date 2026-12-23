@@ -32,6 +32,14 @@ export async function nonce(chain: Chain, address: string): Promise<number> {
   return parseInt(n, 16);
 }
 
+/** ERC-20 balance in whole tokens (18 decimals, like every Clanker token). */
+export async function tokenBalance(chain: Chain, token: string, wallet: string): Promise<number> {
+  const data = `0x70a08231${wallet.slice(2).toLowerCase().padStart(64, "0")}`;
+  const r = await rpc<string>(chain, "eth_call", [{ to: token, data }, "latest"], 60);
+  if (!r || r === "0x") throw new Error("no balance returned");
+  return Number(BigInt(r)) / 1e18;
+}
+
 export async function getTx(chain: Chain, hash: string): Promise<{ from: string; to: string | null; blockNumber: string } | null> {
   return rpc(chain, "eth_getTransactionByHash", [hash], 86400);
 }
