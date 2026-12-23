@@ -3,6 +3,9 @@ import type { Chain } from "../chains";
 import { pool } from "../http";
 import { tokenTransfers } from "../sources/history";
 
+/** Burned tokens are gone: not sold, not handed to anyone. */
+export const BURN = /^0x(0{40}|0{36}dead)$/;
+
 export async function devFlows(chain: Chain, token: string, wallets: string[]): Promise<{ received: number; sent: number; soldPercent?: number }> {
   let received = 0;
   let sent = 0;
@@ -16,6 +19,7 @@ export async function devFlows(chain: Chain, token: string, wallets: string[]): 
       const to = t.to.toLowerCase();
       // moving tokens between the dev's own wallets is not selling
       if (set.has(from) && set.has(to)) continue;
+      if (BURN.test(to)) continue;
       if (to === w.toLowerCase()) received += amount;
       if (from === w.toLowerCase()) sent += amount;
     }

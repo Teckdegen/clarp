@@ -9,12 +9,12 @@ import { ethPriceAt, geckoCandles, geckoPriceHistory, geckoTopPool } from "../so
 import { tokenTransfers } from "../sources/history";
 import { getReceipt, hasRpc, nonce, tokenMoves } from "../sources/rpc";
 import type { Finding, HolderAnalysis, TraderAnalysis, TraderPnl } from "../types";
+import { BURN } from "./dev";
 import { collapseRouters } from "./swaps";
 import { findFunder } from "./trace";
 
 const TRACE_TOP = 12;
 const SUPPLY = 1e9;
-const BURN = /^0x(0{40}|0{36}dead)$/;
 
 export type PriceAt = (unix: number) => number | undefined;
 
