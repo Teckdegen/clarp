@@ -12,7 +12,7 @@ import { analyzeHolders } from "./holders";
 import { launchHistory } from "./launches";
 import { fmt } from "./classify";
 import { combine, scoreDev, scoreHolders, scoreTech } from "./score";
-import { short, step, type Emit, type StepCtx } from "./step";
+import { guarded, SCAN_BUDGET_MS, short, step, type Emit, type StepCtx } from "./step";
 import { gatherTech } from "./tech";
 import { traceAuto, traceChains } from "./trace";
 import { scanStamp } from "../stamp";
@@ -176,9 +176,10 @@ export async function resolveToken(address: string): Promise<Resolved> {
   return { ok: true, token: tokenFromClanker(clanker, chain, bestPair(pairs, address)), clanker };
 }
 
-export async function scanToken(address: string, lists: LocalLists, emit: Emit): Promise<TokenReport | undefined> {
+export async function scanToken(address: string, lists: LocalLists, send: Emit): Promise<TokenReport | undefined> {
+  const emit = guarded(send);
   warmIndex(); // background: keeps the Clanker launcher index fresh for the funder checks
-  const ctx: StepCtx = { emit, errors: [] };
+  const ctx: StepCtx = { emit, errors: [], deadline: Date.now() + SCAN_BUDGET_MS };
   const resolved = await step(ctx, "resolve", "Reading the Clanker v5 launch", async (done) => {
     const r = await resolveToken(address);
     if (!r.ok) throw new Error(r.message);
@@ -239,6 +240,17 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
       return wallets;
     })) ?? [];
   const devAddrs = devWallets.map((w) => w.address);
+
+  // talks only to the project's site and GitHub, so it runs alongside everything below
+  const techJob = step(ctx, "tech", "Website & GitHub", async (done) => {
+    const t = await gatherTech(token, (m) => emit({ t: "step", id: "tech", label: "Website & GitHub", status: "run", detail: m }));
+    const fails = t.checks?.filter((c) => c.status === "fail").length ?? 0;
+    done(
+      `${t.repos.length} repo${t.repos.length === 1 ? "" : "s"} · site ${t.site ? (t.site.ok ? "up" : "down") : "none"} · ${t.checks?.length ?? 0} checks${fails ? `, ${fails} failed` : ""}${t.githubLimited ? " · GitHub busy" : ""}`,
+      fails ? "warn" : "ok",
+    );
+    return t;
+  });
 
   const security = await step(ctx, "security", "Contract security (GoPlus)", async (done) => {
     const s = await goplusTokenSecurity(chain, token.address);
@@ -329,7 +341,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
         const bad = nets.reduce((s, n) => s + n.ruggers + n.holders + n.snipers, 0);
         done(nets.length ? `${nets.reduce((s, n) => s + n.totalFunded, 0)} funded wallets · ${bad} linked to ruggers or this token` : "no regular wallet in the funding trail to expand", bad ? "warn" : "ok");
         return nets;
-      })
+      }, 75_000)
     : undefined;
 
   const flow = await step(ctx, "flow", "Trading flow & wash check", async (done) => {
@@ -382,15 +394,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
       })) ?? [])
     : [];
 
-  const tech = await step(ctx, "tech", "Website & GitHub", async (done) => {
-    const t = await gatherTech(token, (m) => emit({ t: "step", id: "tech", label: "Website & GitHub", status: "run", detail: m }));
-    const fails = t.checks?.filter((c) => c.status === "fail").length ?? 0;
-    done(
-      `${t.repos.length} repo${t.repos.length === 1 ? "" : "s"} · site ${t.site ? (t.site.ok ? "up" : "down") : "none"} · ${t.checks?.length ?? 0} checks${fails ? `, ${fails} failed` : ""}${t.githubLimited ? " · GitHub busy" : ""}`,
-      fails ? "warn" : "ok",
-    );
-    return t;
-  });
+  const tech = await techJob;
 
   const flagged = devAddrs.some((d) => lists.flagged.some((f) => f.toLowerCase() === d));
   const dev = devAddrs.length
@@ -423,7 +427,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
   ds.score = clamp(ds.score + fs.devDelta);
   for (const x of fs.findings) (x.area === "dev" ? ds : hs).findings.push(x);
   hs.findings.push(...twinFindings(token.symbol, twins, (n) => `$${fmt(n)}`));
-  const coverage = tokenCoverage({ chain: chain.key, holders, devSells: flows, launches, trace, traders });
+  const coverage = tokenCoverage({ chain: chain.key, holders, devSells: flows, launches, trace, traders, network });
   const { scores, findings } = combine(
     hs,
     ds,

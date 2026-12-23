@@ -1,6 +1,7 @@
 // What a shared token link shows on X and Telegram. Server only.
 import { clankerTokenByAddress, isV5 } from "./sources/clanker";
 import { safeBytes } from "./sources/site";
+import { isUnlisted } from "./unlisted";
 
 export interface TokenPreview {
   name: string;
@@ -16,7 +17,7 @@ const clean = (s: string, n: number) => {
 
 /** Undefined for anything that isn't a Clanker v5 token, or when Clanker is slow: previews must not hang. */
 export async function tokenPreview(address: string): Promise<TokenPreview | undefined> {
-  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return undefined;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address) || isUnlisted(address)) return undefined;
   const t = await Promise.race([clankerTokenByAddress(address).catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), 5000))]);
   if (!t || !isV5(t)) return undefined;
   return { name: clean(t.name ?? "", 28) || "Token", symbol: `$${clean((t.symbol ?? "").replace(/^\$+/, ""), 14)}`, marketCap: t.related?.market?.marketCap, image: t.img_url };

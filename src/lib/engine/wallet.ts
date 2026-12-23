@@ -5,7 +5,7 @@ import type { LocalLists, WalletReport } from "../types";
 import { launchHistory } from "./launches";
 import { scoreDev } from "./score";
 import { devLabel } from "./score";
-import { step, type Emit, type StepCtx } from "./step";
+import { guarded, SCAN_BUDGET_MS, step, type Emit, type StepCtx } from "./step";
 import { traceAuto, traceChains } from "./trace";
 import { scanStamp } from "../stamp";
 import { walletCoverage } from "./coverage";
@@ -13,9 +13,10 @@ import { warmIndex } from "../sources/deployers";
 import { funderNetworks, scoreNetworks } from "./network";
 import { scoreSolana, solanaDetail, solanaHistory } from "./solana";
 
-export async function scanWallet(address: string, chainHint: ChainKey | undefined, lists: LocalLists, emit: Emit): Promise<WalletReport> {
+export async function scanWallet(address: string, chainHint: ChainKey | undefined, lists: LocalLists, send: Emit): Promise<WalletReport> {
+  const emit = guarded(send);
   warmIndex(); // background: keeps the Clanker launcher index fresh for the funder checks
-  const ctx: StepCtx = { emit, errors: [] };
+  const ctx: StepCtx = { emit, errors: [], deadline: Date.now() + SCAN_BUDGET_MS };
   let chain: Chain = chainByKey(chainHint ?? "base")!;
   const a = address.toLowerCase();
 

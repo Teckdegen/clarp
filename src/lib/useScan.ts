@@ -11,6 +11,11 @@ export interface StepState {
   log: string[];
 }
 
+const CUT_OFF = "The scan got cut off before it finished. Try again in a moment.";
+/** the server gives up at 300s; past this, or after this long with no word from it, nothing is coming */
+const MAX_MS = 320_000;
+const QUIET_MS = 90_000;
+
 /** Runs a streaming scan against the local API and exposes live step state. */
 export function useScan<R>(kind: "token" | "wallet") {
   const [steps, setSteps] = useState<StepState[]>([]);
@@ -27,6 +32,14 @@ export function useScan<R>(kind: "token" | "wallet") {
       setError(undefined);
       setRunning(true);
       let result: R | undefined;
+      let told = false;
+      let gaveUp = false;
+      const giveUp = () => {
+        gaveUp = true;
+        ctrl.abort();
+      };
+      const whole = setTimeout(giveUp, MAX_MS);
+      let quiet = setTimeout(giveUp, QUIET_MS);
       try {
         const lists = await localLists();
         const res = await fetch(`/api/scan/${kind}`, {
@@ -42,6 +55,8 @@ export function useScan<R>(kind: "token" | "wallet") {
         for (;;) {
           const { value, done } = await reader.read();
           if (done) break;
+          clearTimeout(quiet);
+          quiet = setTimeout(giveUp, QUIET_MS);
           buf += decoder.decode(value, { stream: true });
           let nl: number;
           while ((nl = buf.indexOf("\n")) >= 0) {
@@ -67,14 +82,21 @@ export function useScan<R>(kind: "token" | "wallet") {
             } else if (ev.t === "result") {
               result = ev.data as R;
             } else if (ev.t === "error") {
+              told = true;
               setError(ev.message);
             }
           }
         }
+        // the connection ended without a result: say so instead of spinning forever
+        if (!result && !told) setError(CUT_OFF);
       } catch (e) {
-        if ((e as Error).name !== "AbortError") setError((e as Error).message);
+        if (gaveUp || e instanceof TypeError) setError(CUT_OFF);
+        else if ((e as Error).name !== "AbortError") setError((e as Error).message);
       } finally {
-        setRunning(false);
+        clearTimeout(whole);
+        clearTimeout(quiet);
+        // a newer scan may have replaced this one
+        if (abort.current === ctrl) setRunning(false);
       }
       return result;
     },

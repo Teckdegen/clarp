@@ -8,15 +8,19 @@ import { pickTwins, twinFindings } from "./copycats";
 const holders = (transfersRead: number) => ({ transfersRead }) as HolderAnalysis;
 const launches = (chainsChecked: string[], notes: string[] = []) => ({ chainsChecked, notes }) as unknown as LaunchHistory;
 const trace = { nodes: [{}, {}] } as unknown as FundingTrace;
-const all = { chain: "base", holders: holders(2164), devSells: {}, launches: launches(["base"]), trace, traders: {} as TraderAnalysis };
+const all = { chain: "base", holders: holders(2164), devSells: {}, launches: launches(["base"]), trace, traders: {} as TraderAnalysis, network: [] };
 
 describe("coverage", () => {
   it("is full when every check read its data", () => {
-    expect(tokenCoverage(all)).toEqual({ checked: 6, total: 6, missing: [] });
+    expect(tokenCoverage(all)).toEqual({ checked: 7, total: 7, missing: [] });
   });
   it("catches a silent failure: holders loaded but no transfers and Base not checked", () => {
     const c = tokenCoverage({ ...all, holders: holders(0), launches: launches(["ethereum"]), traders: undefined });
     expect(c.missing).toEqual(["transfer history", "dev's buys and sells", "dev's past launches", "who made money"]);
+  });
+  it("says so when the funder check ran out of time, but only if there was a funder", () => {
+    expect(tokenCoverage({ ...all, network: undefined }).missing).toEqual(["who else the funders paid"]);
+    expect(tokenCoverage({ ...all, trace: undefined, network: undefined }).missing).toEqual(["who funded the dev"]);
   });
   it("counts a failed Clanker launch lookup as unread", () => {
     expect(walletCoverage("base", launches(["base"], ["Clanker lookup failed for 0x1: x"]), trace).missing).toEqual(["past launches"]);

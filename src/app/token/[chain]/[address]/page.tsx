@@ -16,6 +16,7 @@ import { changes, keepSaved } from "@/lib/diff";
 import { ago, shortAddr, signedPct, usd } from "@/lib/format";
 import { addHistory, flagWallet, isStale, loadReport, saveReport } from "@/lib/store";
 import { isOfficial } from "@/lib/official";
+import { isUnlisted, UNLISTED_LINE } from "@/lib/unlisted";
 import type { TokenReport } from "@/lib/types";
 import { useScan } from "@/lib/useScan";
 
@@ -47,6 +48,13 @@ function explorerName(href: string) {
 
 export default function TokenPage() {
   const { chain, address } = useParams<{ chain: string; address: string }>();
+  if (isUnlisted(address))
+    return (
+      <div className="mx-auto max-w-[1200px] px-4 pb-24 pt-10 sm:px-6">
+        <h1 className="font-sans text-[26px] font-medium tracking-[-0.02em]">Not available</h1>
+        <p className="mt-2 font-sans text-[14.5px] text-[var(--muted)]">{UNLISTED_LINE}</p>
+      </div>
+    );
   // our own token is never scanned or scored
   return isOfficial(chain, address) ? <OfficialToken /> : <ScanPage chain={chain} address={address} />;
 }
@@ -190,6 +198,9 @@ function ScanPage({ chain, address }: { chain: string; address: string }) {
         <div className="mt-8">
           <h2 className="font-sans text-[20px] font-medium">Can&apos;t scan this one.</h2>
           <p className="mt-2 font-sans text-[14px] text-[var(--muted)]">{error}</p>
+          <button onClick={scan} className="mt-4 h-9 rounded-full bg-[#1f5bd8] px-5 text-[13.5px] font-medium transition hover:brightness-110">
+            Try again
+          </button>
         </div>
       ) : !report || !s || !t ? (
         <div className="mt-8 overflow-hidden glass rounded-2xl">

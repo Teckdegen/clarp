@@ -126,6 +126,9 @@ export default function AddressPage() {
         <div className="mt-8">
           <h2 className="font-sans text-[20px] font-medium">Couldn&apos;t scan this wallet.</h2>
           <p className="mt-2 font-sans text-[14px] text-[var(--muted)]">{error}</p>
+          <button onClick={scan} className="mt-4 h-9 rounded-full bg-[#1f5bd8] px-5 text-[13.5px] font-medium transition hover:brightness-110">
+            Try again
+          </button>
         </div>
       ) : !report ? (
         <div className="mt-8 space-y-4">

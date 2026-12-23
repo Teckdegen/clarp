@@ -12,11 +12,20 @@ export function ndjson(job: (emit: (ev: ScanEvent) => void) => Promise<void>): R
           /* client went away */
         }
       };
+      // an empty line now and then keeps phones and proxies from dropping a quiet connection
+      const beat = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode("\n"));
+        } catch {
+          /* client went away */
+        }
+      }, 10_000);
       try {
         await job(emit);
       } catch (e) {
         emit({ t: "error", message: e instanceof Error ? e.message : String(e) });
       } finally {
+        clearInterval(beat);
         try {
           controller.close();
         } catch {

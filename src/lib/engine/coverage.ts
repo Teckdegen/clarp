@@ -21,6 +21,7 @@ export function tokenCoverage(p: {
   launches?: LaunchHistory;
   trace?: FundingTrace;
   traders?: TraderAnalysis;
+  network?: unknown;
 }): Coverage {
   const history = (p.holders?.transfersRead ?? 0) > 0;
   return build([
@@ -30,6 +31,8 @@ export function tokenCoverage(p: {
     ["dev's buys and sells", Boolean(p.devSells) && history],
     ["dev's past launches", launchesRead(p.launches, p.chain)],
     ["who funded the dev", traceRead(p.trace)],
+    // only a gap when there was a funder to look into
+    ...(traceRead(p.trace) ? ([["who else the funders paid", Boolean(p.network)]] as [string, boolean][]) : []),
     ["who made money", Boolean(p.traders)],
   ]);
 }

@@ -10,7 +10,8 @@ export interface DexPair {
   baseToken: { address: string; name: string; symbol: string };
   quoteToken: { address: string; symbol: string };
   priceUsd?: string;
-  priceChange?: { h1?: number; h24?: number };
+  priceChange?: { m5?: number; h1?: number; h24?: number };
+  txns?: { m5?: { buys?: number; sells?: number }; h24?: { buys?: number; sells?: number } };
   volume?: { h24?: number };
   liquidity?: { usd?: number };
   fdv?: number;

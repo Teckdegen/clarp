@@ -2,6 +2,7 @@
 // Cross-checks those wallets against this token's holders and snipers, the local flagged list,
 // and each wallet's own Clanker launch record (to find other ruggers).
 import { ledger } from "./ledger";
+import { within } from "./step";
 import { chainByKey } from "../chains";
 import { pool } from "../http";
 import { BRIDGES, HUBS, INFRA } from "../labels";
@@ -87,7 +88,9 @@ export async function funderNetworks(
     const chain = chainByKey(hop.chain);
     if (!chain || !hasHistory(chain)) continue;
     const priv = hop.kind === "eoa" || hop.kind === "unknown";
-    const sibs = await fundedLaunchers(hop, dev).catch(() => undefined);
+    // an exchange-sized funder is only context and never moves the score: don't let it hold the scan up
+    const look = fundedLaunchers(hop, dev);
+    const sibs = await (priv ? look : within(look, 25_000)).catch(() => undefined);
     const flows = priv ? await outgoingTransfers(chain, hop.address, 300).catch(() => []) : [];
     // one row per recipient, summing what it received
     const byTo = new Map<string, FundedWallet>();
