@@ -8,7 +8,7 @@ import type { ExplorerTokenTx } from "../sources/explorer";
 import { ethPriceAt, geckoCandles, geckoPriceHistory, geckoTopPool } from "../sources/market";
 import { tokenTransfers } from "../sources/history";
 import { getReceipt, hasRpc, nonce, tokenMoves } from "../sources/rpc";
-import type { Finding, HolderAnalysis, TraderAnalysis, TraderPnl } from "../types";
+import type { DevTrade, Finding, HolderAnalysis, TraderAnalysis, TraderPnl } from "../types";
 import { BURN } from "./dev";
 import { collapseRouters } from "./swaps";
 import { findFunder } from "./trace";
@@ -58,8 +58,8 @@ export function computePnl(
   transfers: ExplorerTokenTx[],
   priceAt: PriceAt,
   ctx: Ctx,
-): { wallets: TraderPnl[]; swaps: number; priced: number; devTrades: { at: number; kind: "buy" | "sell"; usd: number; wallet: string }[] } {
-  const devTrades: { at: number; kind: "buy" | "sell"; usd: number; wallet: string }[] = [];
+): { wallets: TraderPnl[]; swaps: number; priced: number; devTrades: DevTrade[] } {
+  const devTrades: DevTrade[] = [];
   const by = new Map<string, TraderPnl>();
   const net = new Map<string, number>();
   // What each wallet's tokens cost it. The cost travels with the tokens, so sending them out isn't a loss
@@ -120,13 +120,15 @@ export function computePnl(
     if (p !== undefined) priced++;
     const who = fi ? to : from;
     let usd = (p ?? 0) * amt;
+    let launch = false;
     if (fi && launchBuy && who === launchBuy.wallet) {
       usd = launchBuy.usd;
+      launch = true;
       launchBuy = undefined; // only the first buy is the launch buy
     }
     if (fi) add(who, amt, usd);
     else soldCost.set(who, (soldCost.get(who) ?? 0) + take(who, amt));
-    if (ctx.dev.has(who)) devTrades.push({ at, kind: fi ? "buy" : "sell", usd, wallet: who });
+    if (ctx.dev.has(who)) devTrades.push({ at, kind: fi ? "buy" : "sell", usd, wallet: who, tokens: amt, hash: t.hash, ...(launch ? { launch } : {}) });
     if (fi) {
       const w = get(to);
       w.buys++;
@@ -147,7 +149,8 @@ export function computePnl(
     // tokens we know left but didn't see sold (cut-off history) count as neither profit nor loss
     const b = bagOf(w.address);
     const heldCost = b.qty > 0 ? b.cost * Math.min(1, w.holdTokens / b.qty) : 0;
-    w.pnlUsd = w.sellUsd - (soldCost.get(w.address) ?? 0) + w.holdUsd - heldCost;
+    w.realizedUsd = w.sellUsd - (soldCost.get(w.address) ?? 0);
+    w.pnlUsd = w.realizedUsd + w.holdUsd - heldCost;
     w.roi = w.buyUsd > 0 ? w.pnlUsd / w.buyUsd : undefined;
     const senders = got.get(w.address);
     if (senders) w.receivedFrom = [...senders.entries()].sort((a, b) => b[1] - a[1])[0][0];
@@ -161,6 +164,17 @@ export function computePnl(
 export function exitsOf(traders: Pick<TraderPnl, "role" | "buys" | "sells">[]): { buyers: number; sellers: number } {
   const normal = traders.filter((w) => w.buys > 0 && w.role !== "dev" && w.role !== "linked");
   return { buyers: normal.length, sellers: normal.filter((w) => w.sells > 0).length };
+}
+
+/**
+ * What the dev's side made. Money taken out by selling counts even when the bag they kept is under water:
+ * a paper loss on unsold tokens doesn't give buyers their money back.
+ */
+export function insiderProfitOf(traders: Pick<TraderPnl, "role" | "pnlUsd" | "realizedUsd">[]): number {
+  const made = (w: Pick<TraderPnl, "pnlUsd" | "realizedUsd">) => Math.max(w.pnlUsd, w.realizedUsd ?? w.pnlUsd);
+  // the dev's own wallets are one pocket; a tied wallet's loss doesn't cancel what the dev made
+  const dev = traders.filter((w) => w.role === "dev").reduce((a, w) => a + made(w), 0);
+  return Math.max(0, dev) + traders.filter((w) => w.role === "linked").reduce((a, w) => a + Math.max(0, made(w)), 0);
 }
 
 const LATE_TXS = 60;
@@ -290,7 +304,9 @@ export async function gatherTraders(
       return all > 0 ? (sum(winners.slice(0, 10), "pnlUsd") / all) * 100 : 0;
     })(),
     exits: exitsOf(traders),
-    insiderProfit: sum(insiders, "pnlUsd"),
+    insiderProfit: insiderProfitOf(traders),
+    devProfit: insiderProfitOf(traders.filter((w) => w.role === "dev")),
+    devSold: sum(traders.filter((w) => w.role === "dev"), "sellUsd"),
     insiderCashedOut: sum(insiders, "sellUsd") - sum(insiders, "buyUsd"),
     linkedWinners: traced.filter((w) => w.links.some((x) => /dev|holder|top trader|same token source/.test(x))).length,
     sniperProfit: sum(traders.filter((w) => w.role === "sniper"), "pnlUsd"),
@@ -317,7 +333,7 @@ export function scoreTraders(t: TraderAnalysis | undefined): { holderDelta: numb
   let devDelta = 0;
   const f = ledger(() => holderDelta + devDelta);
   if (!t || t.pricedShare < 50 || t.swaps < 10) return { holderDelta, devDelta, findings: f };
-  const devWin = t.top.filter((w) => w.role === "dev").reduce((a, w) => a + w.pnlUsd, 0);
+  const devWin = t.devProfit ?? 0;
   if (t.insiderProfit >= 1000 && t.insiderCashedOut >= 500) {
     devDelta -= t.insiderProfit >= 10_000 ? 20 : 12;
     f.push({ severity: "red", area: "dev", text: `Dev and wallets tied to it made ${usd(t.insiderProfit)} trading this token${devWin > 0 ? ` (dev alone ${usd(devWin)})` : ""}` });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExplorerTokenTx } from "../sources/explorer";
 import { collapseRouters } from "./swaps";
-import { computePnl, priceLookup } from "./traders";
+import { computePnl, insiderProfitOf, priceLookup } from "./traders";
 
 const POOL = "0x000000000004444c5dc75cb358380d2e3de08a90";
 const isInfra = (a: string) => a === POOL;
@@ -59,6 +59,8 @@ describe("trader pnl", () => {
     const { wallets, devTrades } = computePnl(t, () => 5, { isInfra: (a) => isInfra(a) || a === dead, dev: new Set(["0xdev"]), priceNow: 5 });
     expect(wallets.find((x) => x.address === "0xdev")).toMatchObject({ sells: 0, pnlUsd: 0 });
     expect(devTrades).toHaveLength(1);
+    expect(devTrades[0].tokens).toBeGreaterThan(0);
+    expect(devTrades[0].hash).toBeTruthy();
   });
 
   it("doesn't call moving tokens to another wallet a loss, and keeps their cost for whoever sells", () => {
@@ -66,5 +68,19 @@ describe("trader pnl", () => {
     const { wallets } = computePnl(t, priceLookup([[1000, 1], [1060, 3]], []), { isInfra, dev: new Set(["0xdev"]), priceNow: 3 });
     expect(wallets.find((x) => x.address === "0xdev")?.pnlUsd).toBe(0);
     expect(wallets.find((x) => x.address === "0xalt")?.pnlUsd).toBe(200);
+  });
+
+  it("counts the dev's profit from selling even when the bag they kept is down", () => {
+    // buys 100 at $10, sells 20 at $30 (+$400), the other 80 fall to $1 (-$720 on paper)
+    const t = [tx("a", POOL, "0xdev", 100, 1000), tx("b", "0xdev", POOL, 20, 1060)];
+    const { wallets } = computePnl(t, priceLookup([[1000, 10], [1060, 30]], []), { isInfra, dev: new Set(["0xdev"]), priceNow: 1 });
+    expect(wallets.find((x) => x.address === "0xdev")).toMatchObject({ realizedUsd: 400, pnlUsd: -320 });
+    expect(insiderProfitOf(wallets)).toBe(400);
+  });
+
+  it("doesn't call a sale at a loss profit", () => {
+    const t = [tx("a", POOL, "0xdev", 100, 1000), tx("b", "0xdev", POOL, 100, 1060)];
+    const { wallets } = computePnl(t, priceLookup([[1000, 10], [1060, 2]], []), { isInfra, dev: new Set(["0xdev"]), priceNow: 2 });
+    expect(insiderProfitOf(wallets)).toBe(0);
   });
 });

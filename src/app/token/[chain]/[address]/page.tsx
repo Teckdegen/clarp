@@ -28,6 +28,11 @@ const VERDICT_LINE: Record<string, string> = {
 
 const SPLIT_COLORS = { creator: "#e8e8e4", dividends: "#9a9a96", burn: "#5e5e5b", integrator: "#353533" };
 
+/** A dev who sold without making money still sold: say so instead of a bare "none". */
+function insiderText(t: NonNullable<TokenReport["traders"]>) {
+  return t.insiderProfit <= 0 && (t.devSold ?? 0) >= 1 ? `none, dev sold ${money(t.devSold)}` : profit(t.insiderProfit);
+}
+
 /** "basescan.org" -> "Basescan", "etherscan.io" -> "Etherscan" */
 function explorerName(href: string) {
   try {
@@ -201,7 +206,7 @@ export default function TokenPage() {
                 { k: "Top 10 hold", v: report.holders ? `${report.holders.top10ExInfra.toFixed(1)}%` : "not read", tone: (report.holders?.top10ExInfra ?? 0) >= 40 ? "red" : undefined },
                 { k: "Linked wallets", v: report.holders?.transfersRead ? `${report.holders.linkedPercent.toFixed(1)}%` : "not read", tone: (report.holders?.linkedPercent ?? 0) >= 10 ? "red" : undefined },
                 { k: "Dev bought at launch", v: t.v5?.launchBuy ? `${t.v5.launchBuy.percentSupply.toFixed(1)}%` : "none", tone: (t.v5?.launchBuy?.percentSupply ?? 0) >= 5 ? "red" : undefined },
-                { k: "Insider profit", v: report.traders ? profit(report.traders.insiderProfit) : "not read", tone: (report.traders?.insiderProfit ?? 0) > 0 ? "green" : undefined },
+                { k: "Insider profit", v: report.traders ? insiderText(report.traders) : "not read", tone: (report.traders?.insiderProfit ?? 0) > 0 ? "green" : undefined },
               ]}
             />
 

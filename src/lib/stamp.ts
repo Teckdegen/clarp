@@ -1,6 +1,6 @@
 // Server-side fingerprint of the scan engine + which data keys are set.
 // Saved reports carry it; when it changes (new key added, engine upgraded) the page rescans by itself.
-export const ENGINE_VERSION = 19;
+export const ENGINE_VERSION = 21;
 
 export function scanStamp(): string {
   const k = (v?: string) => (v ? "1" : "0");

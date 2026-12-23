@@ -376,6 +376,8 @@ export interface TraderPnl {
   holdUsd: number;
   /** realized + unrealized */
   pnlUsd: number;
+  /** profit on what was sold, whatever the rest is worth now */
+  realizedUsd?: number;
   roi?: number;
   firstBuyAt?: string;
   lastSellAt?: string;
@@ -404,6 +406,10 @@ export interface TraderAnalysis {
   /** % of all profit taken by the top 10 */
   top10Share: number;
   insiderProfit: number;
+  /** the dev's own wallets' part of insiderProfit */
+  devProfit?: number;
+  /** what the dev's own wallets sold for, profit or not */
+  devSold?: number;
   /** normal wallets (no dev, no linked) that bought, and how many of those sold */
   exits?: { buyers: number; sellers: number };
   /** sold minus bought, dev + linked */
@@ -418,7 +424,20 @@ export interface TraderAnalysis {
   /** price chart for the main pool */
   chart?: { frame: string; candles: { t: number; o: number; h: number; l: number; c: number; v: number }[] };
   /** every dev-wallet swap, for chart markers */
-  devTrades: { at: number; kind: "buy" | "sell"; usd: number; wallet: string }[];
+  devTrades: DevTrade[];
+}
+
+export interface DevTrade {
+  at: number;
+  kind: "buy" | "sell";
+  /** 0 when the price at the time couldn't be read */
+  usd: number;
+  wallet: string;
+  /** missing on scans saved before these were kept */
+  tokens?: number;
+  hash?: string;
+  /** the buy made in the launch itself */
+  launch?: boolean;
 }
 
 export interface TradeInsider {

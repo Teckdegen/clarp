@@ -4,8 +4,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDown, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Globe, MoreHorizontal, Share2 } from "lucide-react";
-import { usd, ago } from "@/lib/format";
-import type { TokenReport } from "@/lib/types";
+import { chainByKey, explorerTx } from "@/lib/chains";
+import { ago, shortAddr, usd } from "@/lib/format";
+import type { DevTrade, TokenReport } from "@/lib/types";
 
 const GREEN = "#40b66b";
 const RED = "#ff5f52";
@@ -141,11 +142,59 @@ function niceTicks(lo: number, hi: number, n = 6) {
   return out;
 }
 
+/** What the dev did at one dot on the chart. Always opens downward, so the price up top stays readable. */
+function DevTradeCard({ r, trades, x, y }: { r: TokenReport; trades: DevTrade[]; x: number; y: number }) {
+  const chain = chainByKey(r.token.chain);
+  const now = r.token.market.priceUsd;
+  return (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="pointer-events-auto absolute z-30 w-[236px] -translate-x-1/2 rounded-2xl border border-white/12 bg-[#0b0d12]/95 px-3.5 py-3 font-sans text-[12.5px] shadow-[0_24px_60px_-20px_rgba(0,0,0,.9)] backdrop-blur-2xl"
+      style={{ left: `clamp(118px, ${x}%, calc(100% - 118px))`, top: `calc(${y}% + 14px)` }}
+    >
+      <div className="max-h-[220px] space-y-3 overflow-y-auto">
+        {trades.map((d, k) => {
+          const rows: [string, ReactNode][] = [
+            ["Tokens", d.tokens !== undefined ? d.tokens.toLocaleString(undefined, { notation: "compact", maximumFractionDigits: 2 }) : undefined],
+            ["Price then", d.tokens && d.usd ? usd(d.usd / d.tokens) : undefined],
+            ["Worth now", d.tokens && now ? money(d.tokens * now) : undefined],
+            ["Wallet", <Link key="w" href={`/address/${r.token.chain}/${d.wallet}`} className="hover:underline">{shortAddr(d.wallet)}</Link>],
+            ["Time", new Date(d.at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })],
+          ];
+          return (
+            <div key={d.hash ? d.hash + k : k} className={k ? "border-t line pt-3" : ""}>
+              <div className="flex items-baseline justify-between gap-3 text-[14px] font-medium">
+                <span style={{ color: d.kind === "sell" ? RED : GREEN }}>{d.kind === "sell" ? "Dev sold" : d.launch ? "Dev bought at launch" : "Dev bought"}</span>
+                <span>{d.usd ? money(d.usd) : "price unknown"}</span>
+              </div>
+              {rows.map(([label, v]) =>
+                v === undefined ? null : (
+                  <div key={label} className="mt-1.5 flex justify-between gap-3">
+                    <span className="text-[var(--muted)]">{label}</span>
+                    <span>{v}</span>
+                  </div>
+                ),
+              )}
+              {d.hash && chain && (
+                <a href={explorerTx(chain, d.hash)} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[#7fb0ff] hover:underline">
+                  View transaction <ExternalLink size={11} />
+                </a>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function PriceChart({ r }: { r: TokenReport }) {
   const all = r.traders?.chart?.candles ?? [];
   const [range, setRange] = useState<Range>("all");
   const [metric, setMetric] = useState<"price" | "volume">("price");
   const [hover, setHover] = useState<number | null>(null);
+  const [pick, setPick] = useState<number | null>(null);
+  useOutside(pick !== null, () => setPick(null));
   const svg = useRef<SVGSVGElement>(null);
   const c = useMemo(() => {
     if (!all.length || range === "all") return all;
@@ -164,7 +213,7 @@ export function PriceChart({ r }: { r: TokenReport }) {
     const hi = metric === "price" ? Math.max(...c.map((x) => x.h || x.c)) : Math.max(...vals, 1e-12);
     const span = hi - lo || hi || 1;
     const top = hi + span * 0.04;
-    const bot = metric === "price" ? lo - span * 0.04 : 0;
+    const bot = metric === "price" ? Math.max(0, lo - span * 0.04) : 0;
     const x = (i: number) => (i / (n - 1)) * W;
     const y = (v: number) => PAD + (1 - (v - bot) / (top - bot)) * (H - PAD * 2);
     const line = c.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d.c).toFixed(1)}`).join(" ");
@@ -177,7 +226,29 @@ export function PriceChart({ r }: { r: TokenReport }) {
   const shown = metric === "price" ? at?.c ?? r.token.market.priceUsd : at?.v;
   const chg = first && at ? (at.c / first.o - 1) * 100 : r.token.market.change24h;
   const dev = (r.traders?.devTrades ?? []).filter((d) => first && last && d.at >= first.t && d.at <= last.t + 600);
-  const step = n > 1 ? (last.t - first.t) / (n - 1) : 1;
+  // one dot per candle, on the candle the trade happened in (quiet stretches have no candles, so never go by average spacing)
+  const dots = new Map<number, DevTrade[]>();
+  for (const d of dev) {
+    let i = 0;
+    while (i < n - 1 && c[i + 1].t <= d.at) i++;
+    dots.set(i, [...(dots.get(i) ?? []), d]);
+  }
+  const dotColor = (ds: DevTrade[]) => {
+    const sold = ds.some((d) => d.kind === "sell");
+    return sold && ds.some((d) => d.kind === "buy") ? `linear-gradient(90deg, ${GREEN} 50%, ${RED} 50%)` : sold ? RED : GREEN;
+  };
+  const picked = pick !== null ? dots.get(pick) : undefined;
+  // dots can sit close together, so a tap picks the nearest one, not whichever is drawn on top
+  const pickDot = (e: React.MouseEvent, own: number) => {
+    e.stopPropagation();
+    const b = svg.current?.getBoundingClientRect();
+    let i = own;
+    if (b && g && e.detail > 0) {
+      const far = (k: number) => Math.hypot(b.left + (g.x(k) / W) * b.width - e.clientX, b.top + (g.y(c[k].c) / H) * b.height - e.clientY);
+      for (const k of dots.keys()) if (far(k) < far(i)) i = k;
+    }
+    setPick((cur) => (cur === i ? null : i));
+  };
   const xLabels = n > 1 ? Array.from({ length: 6 }, (_, i) => c[Math.round((i / 5) * (n - 1))]) : [];
   const span = n > 1 ? last.t - first.t : 0;
   const fmtT = (t: number) => {
@@ -230,25 +301,28 @@ export function PriceChart({ r }: { r: TokenReport }) {
               )}
               {hover !== null && <line x1={g.x(hover)} x2={g.x(hover)} y1="0" y2={H} stroke="#fff" strokeOpacity=".25" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
             </svg>
-            <div className="pointer-events-none absolute inset-0">
+            {/* same height as the chart, not the time labels under it, or every dot sinks below the line */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[200px] sm:h-[240px]">
               {metric === "price" &&
-                dev.map((d, k) => {
-                  const i = Math.max(0, Math.min(n - 1, Math.round((d.at - first.t) / step)));
-                  return (
-                    <span
-                      key={k}
-                      title={`Dev ${d.kind === "sell" ? "sold" : "bought"} ${money(d.usd)}`}
-                      className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[#131313]"
-                      style={{ left: `${(g.x(i) / W) * 100}%`, top: `${(g.y(c[i].c) / H) * 100}%`, background: d.kind === "sell" ? RED : GREEN }}
-                    />
-                  );
-                })}
+                [...dots].map(([i, ds]) => (
+                  <button
+                    key={i}
+                    onClick={(e) => pickDot(e, i)}
+                    aria-label={`Dev ${ds.length > 1 ? `made ${ds.length} trades` : ds[0].kind === "sell" ? "sold" : "bought"}, show details`}
+                    aria-expanded={pick === i}
+                    className="pointer-events-auto absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full"
+                    style={{ left: `${(g.x(i) / W) * 100}%`, top: `${(g.y(c[i].c) / H) * 100}%` }}
+                  >
+                    <span className={`h-2.5 w-2.5 rounded-full ring-2 transition ${pick === i ? "scale-125 ring-white" : "ring-[#0b0d12]"}`} style={{ background: dotColor(ds) }} />
+                  </button>
+                ))}
               {metric === "price" && (
                 <span
                   className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#131313] bg-white"
                   style={{ left: `${(g.x(hover ?? n - 1) / W) * 100}%`, top: `${(g.y((hover !== null ? c[hover] : last).c) / H) * 100}%` }}
                 />
               )}
+              {metric === "price" && pick !== null && picked && <DevTradeCard r={r} trades={picked} x={(g.x(pick) / W) * 100} y={(g.y(c[pick].c) / H) * 100} />}
             </div>
             <div className="mt-2 flex justify-between font-sans text-[11px] text-[var(--muted)]">
               {xLabels.map((d, i) => (
@@ -271,7 +345,10 @@ export function PriceChart({ r }: { r: TokenReport }) {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <Seg<Range>
           value={range}
-          onChange={setRange}
+          onChange={(x) => {
+            setPick(null);
+            setRange(x);
+          }}
           options={[
             { id: "1h", label: "1H" },
             { id: "1d", label: "1D" },
@@ -294,7 +371,10 @@ export function PriceChart({ r }: { r: TokenReport }) {
           )}
           <Seg<"price" | "volume">
             value={metric}
-            onChange={setMetric}
+            onChange={(x) => {
+              setPick(null);
+              setMetric(x);
+            }}
             options={[
               { id: "price", label: "Price" },
               { id: "volume", label: "Volume" },
@@ -572,7 +652,7 @@ export function CheckPanel({ r, onFindings, onTab }: { r: TokenReport; onFinding
     { k: "Dev", v: s.dev, go: "dev" },
     { k: "Tech", v: s.tech, go: "tech" },
   ];
-  const devWin = t ? t.top.filter((w) => w.role === "dev").reduce((a, w) => a + Math.max(0, w.pnlUsd), 0) : 0;
+  const devWin = t?.devProfit ?? t ? t.top.filter((w) => w.role === "dev").reduce((a, w) => a + Math.max(0, w.pnlUsd), 0) : 0;
   return (
     <section>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
