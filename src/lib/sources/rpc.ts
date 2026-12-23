@@ -60,6 +60,13 @@ export function mintedTokens(receipt: Receipt): string[] {
   return [...seen];
 }
 
+/** Every move of one token inside a tx, in order. */
+export function tokenMoves(receipt: Receipt, token: string): { from: string; to: string; value: string }[] {
+  return receipt.logs
+    .filter((l) => l.address.toLowerCase() === token.toLowerCase() && l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3)
+    .map((l) => ({ from: `0x${l.topics[1].slice(26)}`.toLowerCase(), to: `0x${l.topics[2].slice(26)}`.toLowerCase(), value: BigInt(l.data).toString() }));
+}
+
 export interface AssetTransfer {
   from: string;
   to: string;

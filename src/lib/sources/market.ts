@@ -198,3 +198,9 @@ export async function geckoCandles(chain: Chain, pool: string, token: string, la
     return { frame, candles: [] };
   }
 }
+
+/** ETH in USD at a past moment (DefiLlama, keyless). */
+export async function ethPriceAt(unix: number): Promise<number | undefined> {
+  const r = await fetchJson<{ coins?: Record<string, { price?: number }> }>(`https://coins.llama.fi/prices/historical/${unix}/coingecko:ethereum`, { ttl: 3600, timeoutMs: 8000 }).catch(() => undefined);
+  return r?.coins?.["coingecko:ethereum"]?.price;
+}

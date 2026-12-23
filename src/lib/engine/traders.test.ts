@@ -44,6 +44,27 @@ describe("trader pnl", () => {
     const t = [tx("a", POOL, "0xsrc", 300, 1000), tx("b", "0xsrc", "0xr1", 100, 1010), tx("c", "0xr1", POOL, 100, 1020)];
     const { wallets } = computePnl(t, () => 1, { isInfra, dev: new Set(), priceNow: 1 });
     const r1 = wallets.find((x) => x.address === "0xr1");
-    expect(r1).toMatchObject({ receivedTokens: 100, receivedFrom: "0xsrc", buys: 0, sells: 1, pnlUsd: 100 });
+    expect(r1).toMatchObject({ receivedTokens: 100, receivedFrom: "0xsrc", buys: 0, sells: 1, pnlUsd: 0 });
+  });
+
+  it("prices the launch buy at what the dev paid, not the pumped first candle", () => {
+    const t = [tx("a", POOL, "0xdev", 100, 1000), tx("b", "0xdev", POOL, 100, 1060)];
+    const { wallets } = computePnl(t, () => 10, { isInfra, dev: new Set(["0xdev"]), priceNow: 10, launchBuy: { wallet: "0xdev", usd: 50 } });
+    expect(wallets.find((x) => x.address === "0xdev")).toMatchObject({ buyUsd: 50, sellUsd: 1000, pnlUsd: 950 });
+  });
+
+  it("doesn't count a burn as a sale", () => {
+    const dead = "0x000000000000000000000000000000000000dead";
+    const t = [tx("a", POOL, "0xdev", 100, 1000), tx("b", "0xdev", dead, 100, 1060)];
+    const { wallets, devTrades } = computePnl(t, () => 5, { isInfra: (a) => isInfra(a) || a === dead, dev: new Set(["0xdev"]), priceNow: 5 });
+    expect(wallets.find((x) => x.address === "0xdev")).toMatchObject({ sells: 0, pnlUsd: 0 });
+    expect(devTrades).toHaveLength(1);
+  });
+
+  it("doesn't call moving tokens to another wallet a loss, and keeps their cost for whoever sells", () => {
+    const t = [tx("a", POOL, "0xdev", 100, 1000), tx("b", "0xdev", "0xalt", 100, 1010), tx("c", "0xalt", POOL, 100, 1060)];
+    const { wallets } = computePnl(t, priceLookup([[1000, 1], [1060, 3]], []), { isInfra, dev: new Set(["0xdev"]), priceNow: 3 });
+    expect(wallets.find((x) => x.address === "0xdev")?.pnlUsd).toBe(0);
+    expect(wallets.find((x) => x.address === "0xalt")?.pnlUsd).toBe(200);
   });
 });

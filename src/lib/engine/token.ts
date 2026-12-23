@@ -340,7 +340,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
     ? await step(ctx, "traders", "Top traders & who profited", async (done) => {
         const t = await gatherTraders(
           chain,
-          { address: token.address, deployedAt: token.deployedAt, priceUsd: token.market.priceUsd },
+          { address: token.address, deployedAt: token.deployedAt, priceUsd: token.market.priceUsd, poolAddress: token.poolAddress ?? token.market.pairAddress },
           history.transfers ?? [],
           Boolean(holders?.historyComplete),
           {
@@ -348,6 +348,7 @@ export async function scanToken(address: string, lists: LocalLists, emit: Emit):
             dev: devAddrs,
             holders,
             devFunders: (trace?.nodes ?? []).slice(1, 4).map((n) => n.address),
+            launchBuy: token.v5?.launchBuy,
           },
           (m) => emit({ t: "step", id: "traders", label: "Top traders & who profited", status: "run", detail: m }),
         );

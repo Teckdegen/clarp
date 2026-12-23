@@ -1136,7 +1136,7 @@ export function TradersView({ t, chain }: { t?: TraderAnalysis; chain: ChainKey 
             </tbody>
           </table>
         </div>
-        <p className="mt-2 px-1 text-[12.5px] muted">PnL = sold + still held at today&apos;s price − bought, each swap priced at its minute on GeckoTerminal. Tokens received by transfer count as free.</p>
+        <p className="mt-2 px-1 text-[12.5px] muted">PnL = sold + still held at today&apos;s price − bought, each swap priced at its minute on GeckoTerminal. Tokens moved between wallets keep what they cost.</p>
       </div>
     </div>
   );

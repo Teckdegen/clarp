@@ -5,13 +5,16 @@ import { ledger } from "./ledger";
 import type { Chain } from "../chains";
 import { pool } from "../http";
 import type { ExplorerTokenTx } from "../sources/explorer";
-import { geckoCandles, geckoPriceHistory, geckoTopPool } from "../sources/market";
-import { hasRpc, nonce } from "../sources/rpc";
+import { ethPriceAt, geckoCandles, geckoPriceHistory, geckoTopPool } from "../sources/market";
+import { tokenTransfers } from "../sources/history";
+import { getReceipt, hasRpc, nonce, tokenMoves } from "../sources/rpc";
 import type { Finding, HolderAnalysis, TraderAnalysis, TraderPnl } from "../types";
+import { collapseRouters } from "./swaps";
 import { findFunder } from "./trace";
 
 const TRACE_TOP = 12;
 const SUPPLY = 1e9;
+const BURN = /^0x(0{40}|0{36}dead)$/;
 
 export type PriceAt = (unix: number) => number | undefined;
 
@@ -46,6 +49,8 @@ interface Ctx {
   /** current balance by wallet (tokens), when known */
   balance?: (a: string) => number | undefined;
   snipers?: Set<string>;
+  /** What the dev really paid at launch. The first minute's candle closes after the pump, so it can't price this one. */
+  launchBuy?: { wallet: string; usd: number };
 }
 
 /** Pure: per-wallet PnL from transfers + a price function. */
@@ -57,6 +62,24 @@ export function computePnl(
   const devTrades: { at: number; kind: "buy" | "sell"; usd: number; wallet: string }[] = [];
   const by = new Map<string, TraderPnl>();
   const net = new Map<string, number>();
+  // What each wallet's tokens cost it. The cost travels with the tokens, so sending them out isn't a loss
+  // and selling tokens another wallet paid for isn't free money.
+  const bag = new Map<string, { qty: number; cost: number }>();
+  const bagOf = (a: string) => bag.get(a) ?? bag.set(a, { qty: 0, cost: 0 }).get(a)!;
+  const add = (a: string, qty: number, cost: number) => {
+    const b = bagOf(a);
+    b.qty += qty;
+    b.cost += cost;
+  };
+  const take = (a: string, qty: number) => {
+    const b = bagOf(a);
+    const cost = b.qty > 0 ? b.cost * Math.min(1, qty / b.qty) : 0;
+    b.qty = Math.max(0, b.qty - qty);
+    b.cost -= cost;
+    return cost;
+  };
+  const soldCost = new Map<string, number>();
+  let launchBuy = ctx.launchBuy;
   const get = (a: string) => {
     let w = by.get(a);
     if (!w) {
@@ -83,15 +106,26 @@ export function computePnl(
       w.receivedTokens = (w.receivedTokens ?? 0) + amt;
       const s = (got.get(to) ?? new Map<string, number>()).set(from, (got.get(to)?.get(from) ?? 0) + amt);
       got.set(to, s);
+      add(to, amt, take(from, amt));
       continue;
     }
     if (fi && ti) continue;
+    if (BURN.test(to)) {
+      take(from, amt); // burned, not sold: nobody got paid
+      continue;
+    }
     const at = Number(t.timeStamp);
     const p = priceAt(at);
     swaps++;
     if (p !== undefined) priced++;
-    const usd = (p ?? 0) * amt;
     const who = fi ? to : from;
+    let usd = (p ?? 0) * amt;
+    if (fi && launchBuy && who === launchBuy.wallet) {
+      usd = launchBuy.usd;
+      launchBuy = undefined; // only the first buy is the launch buy
+    }
+    if (fi) add(who, amt, usd);
+    else soldCost.set(who, (soldCost.get(who) ?? 0) + take(who, amt));
     if (ctx.dev.has(who)) devTrades.push({ at, kind: fi ? "buy" : "sell", usd, wallet: who });
     if (fi) {
       const w = get(to);
@@ -110,7 +144,10 @@ export function computePnl(
   for (const w of by.values()) {
     w.holdTokens = Math.max(0, ctx.balance?.(w.address) ?? net.get(w.address) ?? 0);
     w.holdUsd = w.holdTokens * (ctx.priceNow ?? 0);
-    w.pnlUsd = w.sellUsd + w.holdUsd - w.buyUsd;
+    // tokens we know left but didn't see sold (cut-off history) count as neither profit nor loss
+    const b = bagOf(w.address);
+    const heldCost = b.qty > 0 ? b.cost * Math.min(1, w.holdTokens / b.qty) : 0;
+    w.pnlUsd = w.sellUsd - (soldCost.get(w.address) ?? 0) + w.holdUsd - heldCost;
     w.roi = w.buyUsd > 0 ? w.pnlUsd / w.buyUsd : undefined;
     const senders = got.get(w.address);
     if (senders) w.receivedFrom = [...senders.entries()].sort((a, b) => b[1] - a[1])[0][0];
@@ -120,31 +157,57 @@ export function computePnl(
   return { wallets: [...by.values()], swaps, priced, devTrades };
 }
 
+const LATE_TXS = 60;
+
+/** Busy tokens are read from launch up to a cap. The dev's own trades after that point still count, so fetch them. */
+export async function lateDevTrades(chain: Chain, token: string, dev: string[], seen: ExplorerTokenTx[], isInfra: (a: string) => boolean): Promise<ExplorerTokenTx[]> {
+  if (!hasRpc(chain)) return [];
+  const lastBlock = Number(seen[seen.length - 1].blockNumber);
+  const lists = await pool(dev.slice(0, 3), 3, (w) => tokenTransfers(chain, token, { address: w, sort: "asc", limit: 1000 }));
+  const byHash = new Map<string, ExplorerTokenTx>();
+  for (const t of lists.flatMap((l) => l ?? [])) if (Number(t.blockNumber) > lastBlock) byHash.set(t.hash, t);
+  const txs = [...byHash.values()].sort((a, b) => Number(a.blockNumber) - Number(b.blockNumber)).slice(0, LATE_TXS);
+  // the whole transaction, so a sale through a router isn't mistaken for a plain transfer
+  const full = await pool(txs, 5, async (t) => {
+    const receipt = await getReceipt(chain, t.hash);
+    return receipt ? tokenMoves(receipt, token).map((m) => ({ ...t, ...m })) : [];
+  });
+  return collapseRouters(full.flatMap((x) => x ?? []), isInfra);
+}
+
 export async function gatherTraders(
   chain: Chain,
-  token: { address: string; deployedAt?: string; priceUsd?: number },
+  token: { address: string; deployedAt?: string; priceUsd?: number; poolAddress?: string },
   transfers: ExplorerTokenTx[],
   complete: boolean,
-  ctx: { isInfra: (a: string) => boolean; dev: string[]; holders?: HolderAnalysis; devFunders: string[] },
+  ctx: { isInfra: (a: string) => boolean; dev: string[]; holders?: HolderAnalysis; devFunders: string[]; launchBuy?: { eth: number; recipient?: string } },
   progress: (m: string) => void,
 ): Promise<TraderAnalysis | undefined> {
   if (!transfers.length) return undefined;
-  const top = await geckoTopPool(chain, token.address);
+  // a busy GeckoTerminal shouldn't cost us the whole section: we already know the token's pool from Clanker
+  const top: { address: string; createdAt?: string } | undefined = (await geckoTopPool(chain, token.address)) ?? (token.poolAddress ? { address: token.poolAddress } : undefined);
   if (!top) return undefined;
   progress("pricing every swap");
-  const [{ minute, hour }, chart] = await Promise.all([
+  const launchAt = Number(transfers[0].timeStamp);
+  const [history, chart, eth, late] = await Promise.all([
     geckoPriceHistory(chain, top.address, token.address, top.createdAt ?? token.deployedAt),
     geckoCandles(chain, top.address, token.address, top.createdAt ?? token.deployedAt),
+    ctx.launchBuy?.eth && ctx.launchBuy.recipient ? ethPriceAt(launchAt) : undefined,
+    complete ? [] : lateDevTrades(chain, token.address, ctx.dev, transfers, ctx.isInfra).catch(() => []),
   ]);
+  const { minute } = history;
+  // the chart's candles are the same prices, coarser: use them if the detailed ones didn't load
+  const hour = minute.length || history.hour.length ? history.hour : chart.candles.map((c) => [c.t, c.c] as [number, number]);
   if (!minute.length && !hour.length) return undefined;
   const dev = new Set(ctx.dev.map((d) => d.toLowerCase()));
   const pctOf = new Map((ctx.holders?.holders ?? []).map((h) => [h.address, h.percent]));
   const priceNow = token.priceUsd ?? minute.at(-1)?.[1] ?? hour.at(-1)?.[1];
-  const { wallets, swaps, priced, devTrades } = computePnl(transfers, priceLookup(minute, hour), {
+  const { wallets, swaps, priced, devTrades } = computePnl([...transfers, ...late], priceLookup(minute, hour), {
     isInfra: ctx.isInfra,
     dev,
     priceNow,
     snipers: new Set(ctx.holders?.earlyBuyers ?? []),
+    launchBuy: eth && ctx.launchBuy?.recipient ? { wallet: ctx.launchBuy.recipient.toLowerCase(), usd: ctx.launchBuy.eth * eth } : undefined,
     // full history → balances from transfers; otherwise trust the holder list where we have it
     balance: complete ? undefined : (a) => (pctOf.has(a) ? ((pctOf.get(a) ?? 0) / 100) * SUPPLY : undefined),
   });
